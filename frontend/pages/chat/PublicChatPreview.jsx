@@ -119,22 +119,28 @@ export const PublicChatPreview = () => {
 
   const [fetchedBot, setFetchedBot] = useState(null);
   const foundBot = bots.find((b) => b.id === botId || b.slug === botId);
+  const [loadingBot, setLoadingBot] = useState(!foundBot && Boolean(botId));
   const currentBot = foundBot || fetchedBot || (botId && botId !== 'prycoons-ai' ? {
     id: botId,
     name: botId.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
     businessName: botId.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
-    industryId: 'real-estate',
-    industryName: 'Real Estate & Property',
+    industryId: 'general',
+    industryName: 'AI Assistant',
     welcomeMessage: `Welcome to our assistant! How can we help you today?`,
   } : bots[0]);
 
   useEffect(() => {
     if (!foundBot && botId) {
+      setLoadingBot(true);
       api.projects.get(botId).then((res) => {
         if (res?.success && res?.data) {
           setFetchedBot(res.data);
         }
-      }).catch(() => {});
+      }).catch(() => {}).finally(() => {
+        setLoadingBot(false);
+      });
+    } else {
+      setLoadingBot(false);
     }
   }, [botId, foundBot]);
 
@@ -260,6 +266,7 @@ export const PublicChatPreview = () => {
 
   // Requirement #7: Consistent & Persistent Conversation History Across Reloads
   useEffect(() => {
+    if (loadingBot) return;
     let isCancelled = false;
     const sessionKey = `brim_chat_session_${currentBot?.id}`;
     const savedSessionId = localStorage.getItem(sessionKey);
@@ -341,7 +348,7 @@ export const PublicChatPreview = () => {
     return () => {
       isCancelled = true;
     };
-  }, [currentBot?.id]);
+  }, [currentBot?.id, currentBot?.welcomeMessage, loadingBot]);
 
   // Requirement #1: Inactivity Follow-Up - Exactly 60 Seconds
   useEffect(() => {

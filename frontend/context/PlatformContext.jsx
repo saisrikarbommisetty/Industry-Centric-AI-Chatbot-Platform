@@ -473,12 +473,31 @@ export const PlatformProvider = ({ children }) => {
 
   // Conversational Intelligence Responses Engine (Backend RAG Integrated)
   const sendChatMessage = async (botId, userMessage, currentHistory = [], sessionState = null, clientContext = null) => {
-    const bot = bots.find((b) => b.id === botId) || bots[0];
+    const resolvedBotId = botId || bots[0]?.id || 'prycoons-ai';
+    let bot = bots.find((b) => b.id === resolvedBotId || b.slug === resolvedBotId);
+    if (!bot) {
+      try {
+        const projRes = await api.projects.get(resolvedBotId);
+        if (projRes?.success && projRes?.data) {
+          bot = projRes.data;
+        }
+      } catch {
+        // Use safe generic bot metadata with exact resolvedBotId
+      }
+    }
+    if (!bot) {
+      bot = {
+        id: resolvedBotId,
+        name: resolvedBotId.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+        industryId: 'general',
+        industryName: 'AI Assistant',
+      };
+    }
     const session = sessionState || createInitialSession(bot);
 
     try {
       const res = await api.chat.sendMessage({
-        projectId: bot.id,
+        projectId: resolvedBotId,
         sessionId: session.id || session.sessionId,
         message: userMessage,
         context: session,

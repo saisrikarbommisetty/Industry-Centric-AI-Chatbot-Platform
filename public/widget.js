@@ -24,13 +24,20 @@
     return;
   }
 
+  const scriptUrl = currentScript.src || window.location.href;
+  let scriptQueryBotId = '';
+  try {
+    const parsedScriptUrl = new URL(scriptUrl);
+    scriptQueryBotId = parsedScriptUrl.searchParams.get('assistantId') || parsedScriptUrl.searchParams.get('botId') || '';
+  } catch (e) {}
+
   const assistantId =
     currentScript.getAttribute('data-assistant-id') ||
     currentScript.getAttribute('data-bot-id') ||
+    scriptQueryBotId ||
     'prycoons-ai';
   const position = currentScript.getAttribute('data-position') || 'right'; // 'right' | 'left'
   const primaryColor = currentScript.getAttribute('data-color') || '#0f766e'; // Default teal / brand color
-  const scriptUrl = currentScript.src || window.location.href;
 
   const appUrlAttr =
     currentScript.getAttribute('data-app-url') ||
