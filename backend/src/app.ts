@@ -50,8 +50,14 @@ export function createApp(): Express {
     res.setHeader('Content-Type', 'application/javascript');
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Cache-Control', 'public, max-age=3600');
-    const widgetPath = path.resolve(__dirname, '../../public/widget.js');
-    if (fs.existsSync(widgetPath)) {
+    const candidatePaths = [
+      path.resolve(__dirname, '../../public/widget.js'),
+      path.resolve(__dirname, '../../../public/widget.js'),
+      path.resolve(process.cwd(), 'public/widget.js'),
+      path.resolve(process.cwd(), '../public/widget.js'),
+    ];
+    const widgetPath = candidatePaths.find((p) => fs.existsSync(p));
+    if (widgetPath) {
       res.sendFile(widgetPath);
     } else {
       res.status(404).send('// widget.js not found');

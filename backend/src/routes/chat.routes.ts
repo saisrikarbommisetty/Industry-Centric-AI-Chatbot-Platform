@@ -3,7 +3,7 @@ import { chatController } from '../controllers/chat.controller';
 import { validate } from '../middleware/validation.middleware';
 import { chatMessageSchema, createSessionSchema } from '../validators';
 import { chatRateLimiter } from '../middleware/rateLimiter.middleware';
-import { authenticate, requireAdmin } from '../middleware/auth.middleware';
+import { authenticate, requireAdmin, requireProjectOwnership } from '../middleware/auth.middleware';
 
 const router = Router();
 
@@ -29,11 +29,11 @@ router.post('/session/:sessionId/reset', (req, res, next) =>
 );
 
 // Protected Admin Chat History Endpoints
-router.get('/project/:projectId/sessions', authenticate, requireAdmin, (req, res, next) =>
+router.get('/project/:projectId/sessions', authenticate, requireAdmin, requireProjectOwnership, (req, res, next) =>
   chatController.getProjectSessions(req, res, next)
 );
 
-router.get('/sessions', authenticate, requireAdmin, (req, res, next) =>
+router.get('/sessions', authenticate, requireAdmin, requireProjectOwnership, (req, res, next) =>
   chatController.getProjectSessions(req, res, next)
 );
 
