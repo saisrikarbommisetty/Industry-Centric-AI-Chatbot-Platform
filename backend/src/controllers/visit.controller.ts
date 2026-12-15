@@ -77,6 +77,8 @@ export class VisitController {
         locality: locality as string,
         startDate: startDate as string,
         endDate: endDate as string,
+        userId: req.user?.id,
+        userRole: req.user?.role,
       });
 
       res.status(200).json({
@@ -102,6 +104,8 @@ export class VisitController {
         locality: locality as string,
         startDate: startDate as string,
         endDate: endDate as string,
+        userId: req.user?.id,
+        userRole: req.user?.role,
       });
 
       res.setHeader(

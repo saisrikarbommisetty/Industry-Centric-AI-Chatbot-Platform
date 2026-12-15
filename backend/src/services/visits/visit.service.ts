@@ -207,6 +207,23 @@ export class VisitService {
   async getVisitRequests(filters: VisitFilterQuery | string = {}): Promise<VisitRequestDTO[]> {
     const filterObj: VisitFilterQuery = typeof filters === 'string' ? { projectId: filters } : filters;
     const resolvedProjectId = filterObj.projectId;
+    // Resolve user-owned projects for strict multi-tenant isolation
+    const isAdmin = filterObj.userRole === 'ADMIN';
+    let allowedProjectIds: string[] | null = null;
+    if (!isAdmin && filterObj.userId) {
+      const userProjects = await projectRepository.findAll({
+        id: filterObj.userId,
+        role: filterObj.userRole || 'CLIENT_DIRECTOR',
+      });
+      allowedProjectIds = userProjects.map((p: any) => p.id);
+      if (allowedProjectIds.length === 0) {
+        return [];
+      }
+      if (resolvedProjectId && !allowedProjectIds.includes(resolvedProjectId)) {
+        return [];
+      }
+    }
+
     let results: VisitRequestDTO[] = [];
 
     // Fetch from database
@@ -214,6 +231,8 @@ export class VisitService {
       const whereClause: any = {};
       if (resolvedProjectId) {
         whereClause.projectId = resolvedProjectId;
+      } else if (allowedProjectIds) {
+        whereClause.projectId = { in: allowedProjectIds };
       }
 
       // Fetch leads that are visit requests or have visit details
@@ -238,8 +257,10 @@ export class VisitService {
       logger.warn(`getVisitRequests DB query error: ${err.message}. Using memory store.`);
     }
 
-    // Include memory fallback items if not already present
-    for (const list of memoryVisits.values()) {
+    // Include memory fallback items if not already present (scoped by allowedProjectIds)
+    for (const [projKey, list] of memoryVisits.entries()) {
+      if (resolvedProjectId && projKey !== resolvedProjectId) continue;
+      if (allowedProjectIds && !allowedProjectIds.includes(projKey)) continue;
       for (const m of list) {
         if (!results.some((r) => r.requestId === m.requestId || (r.mobileNumber === m.mobileNumber && r.propertyName === m.propertyName && Math.abs(new Date(r.submittedAt).getTime() - new Date(m.submittedAt).getTime()) < 60000))) {
           results.push(m);
@@ -247,31 +268,36 @@ export class VisitService {
       }
     }
 
-    // Merge chat-collected leads from lead repository
+    // Merge chat-collected leads from lead repository (strictly scoped to user's projects)
     try {
-      const chatLeads = await leadRepository.getLeadsByProjectId(resolvedProjectId || 'prycoons-ai');
-      for (const lead of chatLeads) {
-        if (!results.some((r) => r.requestId === lead.id || r.conversationId === lead.sessionId || (lead.phone && r.mobileNumber === lead.phone))) {
-          const pref = (lead.preferences as any) || {};
-          results.push({
-            requestId: lead.id,
-            assistantId: lead.projectId,
-            assistantName: 'Prycoons Real Estate Assistant',
-            propertyName: pref.projectName || pref.location || 'General Inquiry',
-            propertyUrl: pref.sourceUrl || 'https://prycoons.com/',
-            propertyPrice: pref.budget || pref.price || 'Price on Request',
-            locality: pref.locality || pref.location || 'Ahmedabad',
-            city: 'Ahmedabad',
-            bhk: pref.bhk || pref.homeType || '3 BHK',
-            customerName: lead.name,
-            mobileNumber: lead.phone,
-            email: lead.email || 'visitor@example.com',
-            preferredDate: 'Flexible / Inquired via Chat',
-            customerNotes: `Intent: ${lead.intent || 'Buying'}. Preferred locality: ${pref.locality || 'Ahmedabad'}. BHK: ${pref.bhk || 'N/A'}.`,
-            visitStatus: (lead.status as any) || 'Qualified Lead',
-            submittedAt: (lead.createdAt ? new Date(lead.createdAt) : new Date()).toISOString(),
-            conversationId: lead.sessionId || 'N/A',
-          });
+      const targetProjectIdsForLeads = resolvedProjectId
+        ? [resolvedProjectId]
+        : (allowedProjectIds || []);
+      for (const pid of targetProjectIdsForLeads) {
+        const chatLeads = await leadRepository.getLeadsByProjectId(pid);
+        for (const lead of chatLeads) {
+          if (!results.some((r) => r.requestId === lead.id || r.conversationId === lead.sessionId || (lead.phone && r.mobileNumber === lead.phone))) {
+            const pref = (lead.preferences as any) || {};
+            results.push({
+              requestId: lead.id,
+              assistantId: lead.projectId,
+              assistantName: pref.assistantName || 'AI Assistant',
+              propertyName: pref.projectName || pref.location || 'General Inquiry',
+              propertyUrl: pref.sourceUrl || null,
+              propertyPrice: pref.budget || pref.price || 'Price on Request',
+              locality: pref.locality || pref.location || 'Unspecified',
+              city: pref.city || 'Unspecified',
+              bhk: pref.bhk || pref.homeType || 'N/A',
+              customerName: lead.name,
+              mobileNumber: lead.phone,
+              email: lead.email || null,
+              preferredDate: 'Flexible / Inquired via Chat',
+              customerNotes: `Intent: ${lead.intent || 'Inquiry'}.`,
+              visitStatus: (lead.status as any) || 'Qualified Lead',
+              submittedAt: (lead.createdAt ? new Date(lead.createdAt) : new Date()).toISOString(),
+              conversationId: lead.sessionId || 'N/A',
+            });
+          }
         }
       }
     } catch (err: any) {

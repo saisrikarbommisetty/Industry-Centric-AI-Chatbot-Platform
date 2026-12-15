@@ -130,8 +130,8 @@ export const Dashboard = () => {
         </div>
       </div>
 
-      {/* Primary Active Assistant Spotlight Card */}
-      {primaryBot && (
+      {/* Primary Active Assistant Spotlight Card or Clean Empty State */}
+      {primaryBot ? (
         <div
           className="card"
           style={{
@@ -221,6 +221,29 @@ export const Dashboard = () => {
               </button>
             </div>
           </div>
+        </div>
+      ) : (
+        <div
+          className="card"
+          style={{
+            background: 'var(--bg-surface)',
+            border: '1px dashed var(--border-default)',
+            borderRadius: 'var(--radius-xl)',
+            padding: '2rem',
+            marginBottom: '1.75rem',
+            textAlign: 'center',
+          }}
+        >
+          <div style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '0.35rem' }}>
+            No AI Assistants Created Yet
+          </div>
+          <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
+            Create your first industry-centric AI assistant to start indexing knowledge, capturing leads, and tracking analytics.
+          </p>
+          <button className="btn btn-primary btn-sm" onClick={() => navigate('/bots/create')}>
+            <Plus size={14} />
+            <span>Create Your First Assistant</span>
+          </button>
         </div>
       )}
 

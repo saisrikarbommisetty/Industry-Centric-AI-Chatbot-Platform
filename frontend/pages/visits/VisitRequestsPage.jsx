@@ -35,34 +35,19 @@ export const VisitRequestsPage = () => {
 
   const fetchVisits = async () => {
     setLoading(true);
-    let remoteVisits = [];
     try {
       const res = await api.visits.getVisits();
       if (res?.success && Array.isArray(res.data)) {
-        remoteVisits = res.data;
+        setVisits(res.data);
+      } else {
+        setVisits([]);
       }
     } catch (err) {
       console.warn('API getVisits note:', err.message);
+      setVisits([]);
+    } finally {
+      setLoading(false);
     }
-
-    // Merge with any locally recorded visit requests from localStorage
-    let localVisits = [];
-    try {
-      localVisits = JSON.parse(localStorage.getItem('brim_visit_requests') || '[]');
-    } catch (e) {
-      localVisits = [];
-    }
-
-    // Combine and deduplicate by requestId or mobileNumber + propertyName
-    const combined = [...remoteVisits];
-    for (const lv of localVisits) {
-      if (!combined.some((rv) => rv.requestId === lv.requestId || (rv.mobileNumber === lv.mobileNumber && rv.propertyName === lv.propertyName))) {
-        combined.unshift(lv);
-      }
-    }
-
-    setVisits(combined);
-    setLoading(false);
   };
 
   useEffect(() => {

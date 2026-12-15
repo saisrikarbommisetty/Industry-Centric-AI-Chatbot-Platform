@@ -64,7 +64,7 @@ export async function requireProjectOwnership(req: AuthenticatedRequest, res: Re
       return next(new AppError('Project not found', 404, 'PROJECT_NOT_FOUND'));
     }
 
-    if (project.userId && project.userId !== req.user.id) {
+    if (project.userId !== req.user.id) {
       return next(new AppError('You do not have permission to access this bot.', 403, 'FORBIDDEN'));
     }
 

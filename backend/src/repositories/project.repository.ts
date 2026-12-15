@@ -146,7 +146,7 @@ export class ProjectRepository {
     if (!user || user.role === 'ADMIN') {
       return allProjects;
     }
-    return allProjects.filter((p) => !p.userId || p.userId === user.id);
+    return allProjects.filter((p) => p.userId === user.id);
   }
 
   async create(data: any): Promise<any> {

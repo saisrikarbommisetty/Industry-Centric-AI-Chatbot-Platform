@@ -23,57 +23,28 @@ export const PlatformProvider = ({ children }) => {
     return localStorage.getItem('brim_theme') || 'light';
   });
 
-  // Auth State - Single demo workspace session
+  // Auth State - Real user workspace session
   const [isAuthenticated, setIsAuthenticated] = useState(() => {
-    return localStorage.getItem('brim_auth') === 'true';
+    return localStorage.getItem('brim_auth') === 'true' && Boolean(localStorage.getItem('brim_jwt_token'));
   });
 
   const [currentUser, setCurrentUser] = useState(() => {
-    const saved = localStorage.getItem('brim_user');
-    return saved ? JSON.parse(saved) : (localStorage.getItem('brim_auth') === 'true' ? DEMO_USER : null);
+    try {
+      const saved = localStorage.getItem('brim_user');
+      return saved && localStorage.getItem('brim_jwt_token') ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
   });
 
-  // Assistants / Bots State
-  const [bots, setBots] = useState(() => {
-    const saved = localStorage.getItem('brim_bots');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        return parsed.map((b) =>
-          b.id === 'prycoons-ai' && (b.name.includes('BRIM') || b.welcomeMessage?.includes('BRIM'))
-            ? { ...b, name: 'Prycoons Real Estate Assistant', welcomeMessage: 'Welcome to Prycoons! How can we help with your property search?' }
-            : b
-        );
-      } catch {
-        return INITIAL_BOTS;
-      }
-    }
-    return INITIAL_BOTS;
-  });
+  // Assistants / Bots State (never pre-seeded with hardcoded demo bots)
+  const [bots, setBots] = useState([]);
 
   // Knowledge Sources State
-  const [knowledgeSources, setKnowledgeSources] = useState(() => {
-    const saved = localStorage.getItem('brim_knowledge');
-    return saved ? JSON.parse(saved) : INITIAL_KNOWLEDGE_SOURCES;
-  });
+  const [knowledgeSources, setKnowledgeSources] = useState([]);
 
   // Conversations State
-  const [conversations, setConversations] = useState(() => {
-    const saved = localStorage.getItem('brim_conversations');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        return parsed.map((c) =>
-          c.botName && c.botName.includes('BRIM Real Estate')
-            ? { ...c, botName: 'Prycoons Real Estate Assistant' }
-            : c
-        );
-      } catch {
-        return INITIAL_CONVERSATIONS;
-      }
-    }
-    return INITIAL_CONVERSATIONS;
-  });
+  const [conversations, setConversations] = useState([]);
 
   // Toast Notifications
   const [toasts, setToasts] = useState([]);
@@ -107,14 +78,60 @@ export const PlatformProvider = ({ children }) => {
     localStorage.setItem('brim_conversations', JSON.stringify(conversations));
   }, [conversations]);
 
-  // Verify existing JWT token on mount; clear stale unauthenticated sessions
+  // Load authenticated user's own projects from backend API
+  const syncWorkspaceProjects = async () => {
+    if (!localStorage.getItem('brim_jwt_token')) {
+      setBots([]);
+      return;
+    }
+    try {
+      const res = await api.projects.list();
+      if (res?.success && Array.isArray(res.data)) {
+        const mappedBots = res.data.map((p) => ({
+          id: p.id,
+          slug: p.slug || p.id,
+          name: p.name,
+          businessName: p.businessName || p.name,
+          avatar: p.avatar || '🤖',
+          industryId: p.industry || 'general',
+          industryName: p.industryName || 'AI Assistant',
+          websiteUrl: p.websiteUrl || '',
+          description: p.description || '',
+          status: p.isActive === false ? 'inactive' : 'active',
+          tone: p.tone || 'Professional & Consultative',
+          welcomeMessage: p.welcomeMessage || `Welcome to ${p.name}! How can we help you today?`,
+          systemInstructions: p.systemInstructions || '',
+          leadCaptureEnabled: p.leadCaptureEnabled ?? true,
+          leadCaptureFields: p.leadCaptureFields || ['name', 'phone', 'email'],
+          primaryColor: p.primaryColor || '#C85C4A',
+          suggestedQuestions: p.suggestedQuestions || [],
+          sourcesCount: p._count?.knowledgeSources ?? p.sourcesCount ?? 0,
+          totalConversations: p._count?.chatSessions ?? p.totalConversations ?? 0,
+          leadCount: p._count?.leads ?? p.leadCount ?? 0,
+          createdAt: p.createdAt,
+        }));
+        setBots(mappedBots);
+      }
+    } catch (err) {
+      console.warn('[PlatformContext] Failed to sync projects:', err.message);
+    }
+  };
+
+  // Verify existing JWT token on mount and sync user's own workspace projects
   useEffect(() => {
     async function verifySession() {
       if (isAuthenticated && !localStorage.getItem('brim_jwt_token')) {
         setCurrentUser(null);
         setIsAuthenticated(false);
+        setBots([]);
+        setKnowledgeSources([]);
+        setConversations([]);
         localStorage.removeItem('brim_user');
         localStorage.removeItem('brim_auth');
+        return;
+      }
+      if (isAuthenticated && localStorage.getItem('brim_jwt_token')) {
+        await syncWorkspaceProjects();
       }
     }
     verifySession();
@@ -133,11 +150,22 @@ export const PlatformProvider = ({ children }) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
 
+  const clearWorkspaceCache = () => {
+    setBots([]);
+    setKnowledgeSources([]);
+    setConversations([]);
+    localStorage.removeItem('brim_bots');
+    localStorage.removeItem('brim_knowledge');
+    localStorage.removeItem('brim_conversations');
+    localStorage.removeItem('brim_visit_requests');
+  };
+
   // Auth Operations
   const registerUser = async (userData) => {
     try {
       const res = await api.auth.register(userData);
       if (res?.success && res?.data) {
+        clearWorkspaceCache();
         const user = res.data.user;
         if (res.data.token) {
           localStorage.setItem('brim_jwt_token', res.data.token);
@@ -161,6 +189,7 @@ export const PlatformProvider = ({ children }) => {
     try {
       const res = await api.auth.login(cleanEmail, cleanPassword);
       if (res?.success && res?.data) {
+        clearWorkspaceCache();
         const user = res.data.user;
         if (res.data.token) {
           localStorage.setItem('brim_jwt_token', res.data.token);
@@ -178,6 +207,7 @@ export const PlatformProvider = ({ children }) => {
   };
 
   const logoutUser = () => {
+    clearWorkspaceCache();
     setCurrentUser(null);
     setIsAuthenticated(false);
     localStorage.removeItem('brim_user');

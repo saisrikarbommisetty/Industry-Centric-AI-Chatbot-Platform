@@ -156,11 +156,7 @@ export class AnalyticsRepository {
     const { range, fromDate, toDate, tzOffsetMinutes } = resolveDateWindow(options);
     const isAdmin = user.role === 'ADMIN';
 
-    const projectWhere = isAdmin
-      ? {}
-      : {
-          OR: [{ userId: user.id }, { userId: null }],
-        };
+    const projectWhere = isAdmin ? {} : { userId: user.id };
 
     const projects = await prisma.project.findMany({
       where: projectWhere,

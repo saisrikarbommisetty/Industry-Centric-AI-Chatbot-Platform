@@ -45,4 +45,6 @@ export interface VisitFilterQuery {
   locality?: string;
   startDate?: string;
   endDate?: string;
+  userId?: string;
+  userRole?: string;
 }
