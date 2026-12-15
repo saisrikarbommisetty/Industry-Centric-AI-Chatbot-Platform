@@ -56,6 +56,7 @@ export class ConversationService {
     visitorId?: string;
     clientContext?: any;
     headers?: Record<string, string | string[] | undefined>;
+    onToken?: (token: string) => void;
   }): Promise<ChatResponsePayload> {
     const { projectId, message } = params;
     const userText = message.trim();
@@ -151,6 +152,7 @@ export class ConversationService {
         startTime,
         clientContext: params.clientContext,
         headers: params.headers,
+        onToken: params.onToken,
       });
     }
 
@@ -757,7 +759,7 @@ The user asked an off-topic or unrelated question: "${userText}".
 Acknowledge or politely and briefly address the question (under 35 words), and warmly guide the conversation back to exploring homes, flats, or commercial real estate in Ahmedabad.
 Keep the tone helpful, professional, friendly, and concise. Do NOT invent property listings or specific prices in this response.`;
 
-      const aiResult = await openaiService.generateResponse(aiPrompt, userText, '');
+      const aiResult = await openaiService.generateResponse(aiPrompt, userText, '', undefined, undefined, params.onToken);
       responseText = aiResult.text.replace(/\*{3,}/g, '**').trim();
       quickReplies = ['Explore properties in Ahmedabad 🏡', 'Looking to Buy', 'Thinking of Renting'];
       propertyCard = null;
@@ -777,7 +779,7 @@ Answer this question authoritatively, warmly, and concisely (under 95 words).
 - Do NOT invent specific property cards, arbitrary prices, or unverified claims.
 - Do NOT force the user through a rigid questionnaire. Keep the conversation natural and welcoming.`;
 
-      const aiResult = await openaiService.generateResponse(generalPrompt, userText, '');
+      const aiResult = await openaiService.generateResponse(generalPrompt, userText, '', undefined, undefined, params.onToken);
       responseText = aiResult.text.replace(/\*{3,}/g, '**').trim();
 
       // If user had an active pending flow, bridge smoothly without breaking the flow
@@ -1080,7 +1082,10 @@ Answer this question authoritatively, warmly, and concisely (under 95 words).
         const aiResult = await openaiService.generateResponse(
           populatedSystemPrompt,
           userText,
-          formattedContext
+          formattedContext,
+          undefined,
+          undefined,
+          params.onToken
         );
 
         responseText = aiResult.text
@@ -1184,7 +1189,7 @@ The user said: "${userText}".
 User context: Name is ${metadata.userName || 'Visitor'}. Intent is ${metadata.intent || 'buying'}. Preferred area is ${metadata.discovery.location || 'Ahmedabad'}, BHK is ${metadata.discovery.bhk || 'not specified'}.
 Please respond to the user warmly, helpfully, and concisely (under 50 words). Provide expert real estate assistance and guide them naturally towards property discovery, brochures, or site visits.`;
 
-          const aiResult = await openaiService.generateResponse(generalChatPrompt, userText, '');
+          const aiResult = await openaiService.generateResponse(generalChatPrompt, userText, '', undefined, undefined, params.onToken);
           responseText = aiResult.text.replace(/\*{3,}/g, '**').trim();
           quickReplies = ['Explore properties in Ahmedabad 🏡', 'Schedule site visit 📅', 'Download brochure 📥'];
         }
@@ -1368,6 +1373,7 @@ Please respond to the user warmly, helpfully, and concisely (under 50 words). Pr
     startTime: number;
     clientContext?: any;
     headers?: Record<string, string | string[] | undefined>;
+    onToken?: (token: string) => void;
   }): Promise<ChatResponsePayload> {
     const { projectId, sessionId, userText, textLower, project, metadata, saveUserMessagePromise, requestId, startTime } = params;
     const projectName = project?.name || 'AI Assistant';
@@ -1588,7 +1594,9 @@ Please respond to the user warmly, helpfully, and concisely (under 50 words). Pr
         websiteUrl: project?.websiteUrl,
         systemInstructions: project?.systemInstructions,
         description: project?.description,
-      }
+      },
+      undefined,
+      params.onToken
     );
 
     const responseText = aiResult.text.replace(/\*{3,}/g, '**').trim();
@@ -1896,7 +1904,10 @@ Please respond to the user warmly, helpfully, and concisely (under 50 words). Pr
         const aiResult = await openaiService.generateResponse(
           populatedSystemPrompt,
           userText,
-          formattedContext
+          formattedContext,
+          undefined,
+          undefined,
+          params.onToken
         );
 
         responseText = aiResult.text

@@ -1,43 +1,50 @@
-import React from 'react';
+import React, { Suspense } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
+import { CheckCircle, AlertCircle, Info, X } from 'lucide-react';
 import { Layout } from './components/common/Layout';
 
-// Auth Pages
+// Auth & Core Pages (Eager for instant login -> dashboard transition)
 import { Login } from './pages/auth/Login';
 import { Signup } from './pages/auth/Signup';
-
-// Dashboard & Bots
 import { Dashboard } from './pages/dashboard/Dashboard';
-import { BotsList } from './pages/bots/BotsList';
-
-// Wizard Flow
-import { CreateBotWizard } from './pages/wizard/CreateBotWizard';
-import { BotCreatedSuccess } from './pages/wizard/BotCreatedSuccess';
-
-// Bot Suite Pages
-import { BotOverview } from './pages/bot/BotOverview';
-import { BotChatHistory } from './pages/bot/BotChatHistory';
-import { BotAnalytics } from './pages/bot/BotAnalytics';
-import { BotKnowledge } from './pages/bot/BotKnowledge';
-import { BotShare } from './pages/bot/BotShare';
-import { BotSettings } from './pages/bot/BotSettings';
-
-// Global Suite Pages
-import { GlobalHistory } from './pages/global/GlobalHistory';
-import { GlobalAnalytics } from './pages/global/GlobalAnalytics';
-import { PricingPage } from './pages/global/PricingPage';
-import { AccountPage } from './pages/global/AccountPage';
-import { HelpDocsPage } from './pages/global/HelpDocsPage';
-import { VisitRequestsPage } from './pages/visits/VisitRequestsPage';
-
-import { PublicChatPreview } from './pages/chat/PublicChatPreview';
 import { usePlatform } from './context/PlatformContext';
 
+const lazyNamed = (loader, exportName) =>
+  React.lazy(() => loader().then((m) => ({ default: m[exportName] })));
+
+// Secondary Pages (Lazy-loaded to keep initial bundle & auth fast)
+const BotsList = lazyNamed(() => import('./pages/bots/BotsList'), 'BotsList');
+const CreateBotWizard = lazyNamed(() => import('./pages/wizard/CreateBotWizard'), 'CreateBotWizard');
+const BotCreatedSuccess = lazyNamed(() => import('./pages/wizard/BotCreatedSuccess'), 'BotCreatedSuccess');
+
+const BotOverview = lazyNamed(() => import('./pages/bot/BotOverview'), 'BotOverview');
+const BotChatHistory = lazyNamed(() => import('./pages/bot/BotChatHistory'), 'BotChatHistory');
+const BotAnalytics = lazyNamed(() => import('./pages/bot/BotAnalytics'), 'BotAnalytics');
+const BotKnowledge = lazyNamed(() => import('./pages/bot/BotKnowledge'), 'BotKnowledge');
+const BotShare = lazyNamed(() => import('./pages/bot/BotShare'), 'BotShare');
+const BotSettings = lazyNamed(() => import('./pages/bot/BotSettings'), 'BotSettings');
+
+const GlobalHistory = lazyNamed(() => import('./pages/global/GlobalHistory'), 'GlobalHistory');
+const GlobalAnalytics = lazyNamed(() => import('./pages/global/GlobalAnalytics'), 'GlobalAnalytics');
+const PricingPage = lazyNamed(() => import('./pages/global/PricingPage'), 'PricingPage');
+const AccountPage = lazyNamed(() => import('./pages/global/AccountPage'), 'AccountPage');
+const HelpDocsPage = lazyNamed(() => import('./pages/global/HelpDocsPage'), 'HelpDocsPage');
+const VisitRequestsPage = lazyNamed(() => import('./pages/visits/VisitRequestsPage'), 'VisitRequestsPage');
+const PublicChatPreview = lazyNamed(() => import('./pages/chat/PublicChatPreview'), 'PublicChatPreview');
+
+const RouteFallback = () => (
+  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '40vh', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
+    Loading...
+  </div>
+);
+
 export const App = () => {
-  const { isAuthenticated } = usePlatform();
+  const { isAuthenticated, toasts, removeToast } = usePlatform();
 
   return (
-    <Routes>
+    <>
+      <Suspense fallback={<RouteFallback />}>
+        <Routes>
       {/* Auth Routes */}
       <Route 
         path="/login" 
@@ -81,6 +88,30 @@ export const App = () => {
 
       {/* Fallback */}
       <Route path="*" element={<Navigate to={isAuthenticated ? "/" : "/login"} replace />} />
-    </Routes>
+        </Routes>
+      </Suspense>
+
+      {/* Global Floating Toast Notification Container (visible on all routes including Login & Signup) */}
+      {toasts.length > 0 && (
+        <div className="toast-container" aria-live="polite">
+          {toasts.map((toast) => (
+            <div key={toast.id} className={`toast toast-${toast.type}`}>
+              {toast.type === 'success' && <CheckCircle size={18} style={{ color: 'var(--accent-emerald)', flexShrink: 0 }} />}
+              {toast.type === 'error' && <AlertCircle size={18} style={{ color: 'var(--accent-rose)', flexShrink: 0 }} />}
+              {toast.type === 'info' && <Info size={18} style={{ color: 'var(--primary)', flexShrink: 0 }} />}
+              <span style={{ flex: 1 }}>{toast.message}</span>
+              <button
+                className="btn btn-ghost btn-sm btn-icon"
+                onClick={() => removeToast(toast.id)}
+                style={{ padding: '0.2rem', marginLeft: 'auto' }}
+                aria-label="Dismiss notification"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
   );
 };

@@ -95,6 +95,49 @@ export const BotsList = () => {
       </div>
 
       {/* Assistants Cards Grid */}
+      {filteredBots.length === 0 ? (
+        <div
+          className="card"
+          style={{
+            padding: '3rem 1.5rem',
+            textAlign: 'center',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: '0.75rem',
+            marginBottom: '2rem',
+          }}
+        >
+          <div
+            style={{
+              width: '52px',
+              height: '52px',
+              borderRadius: 'var(--radius-lg)',
+              background: 'var(--primary-subtle)',
+              color: 'var(--primary)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Bot size={24} />
+          </div>
+          <h3 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+            {bots.length === 0 ? 'No assistants created yet' : 'No assistants match your filter'}
+          </h3>
+          <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', maxWidth: '420px' }}>
+            {bots.length === 0
+              ? 'Create your first industry-centric AI assistant by connecting your website, documents, and instructions.'
+              : 'Try clearing your search query or selecting a different industry filter.'}
+          </p>
+          {bots.length === 0 && (
+            <button className="btn btn-primary" style={{ marginTop: '0.5rem' }} onClick={() => navigate('/bots/create')}>
+              <Plus size={16} />
+              <span>Create Your First Assistant</span>
+            </button>
+          )}
+        </div>
+      ) : (
       <div className="grid-2" style={{ gap: '1.25rem', marginBottom: '2rem' }}>
         {filteredBots.map((bot) => (
           <div 
@@ -215,6 +258,7 @@ export const BotsList = () => {
           </div>
         ))}
       </div>
+      )}
 
       {/* Delete Confirmation Modal */}
       {deleteModalBot && (

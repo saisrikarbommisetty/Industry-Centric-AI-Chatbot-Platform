@@ -12,6 +12,10 @@ router.post('/message', chatRateLimiter, validate(chatMessageSchema), (req, res,
   chatController.sendMessage(req, res, next)
 );
 
+router.post('/message/stream', chatRateLimiter, validate(chatMessageSchema), (req, res) =>
+  chatController.streamMessage(req, res)
+);
+
 router.post('/session', validate(createSessionSchema), (req, res, next) =>
   chatController.createSession(req, res, next)
 );

@@ -533,3 +533,17 @@
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
 }
+
+.streaming-cursor {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  background-color: var(--primary);
+  margin-left: 3px;
+  vertical-align: text-bottom;
+  animation: streamBlink 0.8s steps(2, start) infinite;
+}
+
+@keyframes streamBlink {
+  to { visibility: hidden; }
+}

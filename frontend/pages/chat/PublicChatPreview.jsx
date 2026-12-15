@@ -648,6 +648,10 @@ export const PublicChatPreview = () => {
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     };
 
+    const streamingMsgId = 'bot-stream-' + Date.now();
+    let streamedText = '';
+    let streamStarted = false;
+
     (async () => {
       try {
         const { response, session: updatedSession } = await sendChatMessage(
@@ -655,14 +659,42 @@ export const PublicChatPreview = () => {
           query, 
           messages, 
           sessionRef.current,
-          clientCtx
+          clientCtx,
+          (token) => {
+            if (!token) return;
+            streamedText += token;
+            if (!streamStarted) {
+              streamStarted = true;
+              setIsTyping(false);
+              setMessages((prev) => [
+                ...prev,
+                {
+                  id: streamingMsgId,
+                  sender: 'bot',
+                  text: streamedText,
+                  isStreaming: true,
+                  time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                },
+              ]);
+            } else {
+              setMessages((prev) =>
+                prev.map((m) => (m.id === streamingMsgId ? { ...m, text: streamedText } : m))
+              );
+            }
+          }
         );
         
         sessionRef.current = updatedSession;
         if (updatedSession?.id) {
           localStorage.setItem(`brim_chat_session_${currentBot.id}`, updatedSession.id);
         }
-        setMessages((prev) => [...prev, response]);
+        setMessages((prev) => {
+          const hasStreamMsg = prev.some((m) => m.id === streamingMsgId);
+          if (hasStreamMsg) {
+            return prev.map((m) => (m.id === streamingMsgId ? { ...response, isStreaming: false } : m));
+          }
+          return [...prev, response];
+        });
 
         if (response.showLeadForm) {
           setActiveLeadForm(true);
@@ -673,6 +705,9 @@ export const PublicChatPreview = () => {
         }
       } catch (err) {
         console.warn('Chat send error:', err);
+        if (streamStarted) {
+          setMessages((prev) => prev.filter((m) => m.id !== streamingMsgId));
+        }
         // Restore interactive state if submission fails
         if (submittingMsgIdRef.current) {
           const failedId = submittingMsgIdRef.current;
@@ -891,6 +926,7 @@ export const PublicChatPreview = () => {
                 {/* Render formatted message text with bold support and no stray raw asterisks */}
                 <div className="message-text-content">
                   {renderFormattedMessage(msg.text, handleDownloadBrochure)}
+                  {msg.isStreaming && <span className="streaming-cursor" aria-hidden="true" />}
                 </div>
 
                 {/* Predefined Interactive Selection Chips (Radio-Button Style) */}

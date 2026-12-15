@@ -1,40 +1,68 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { ArrowRight, Lock, Mail, Building, User, Sparkles, ShieldCheck, CheckCircle2, Eye, EyeOff, Layers } from 'lucide-react';
+import { ArrowRight, Lock, Mail, Building, User, Sparkles, ShieldCheck, CheckCircle2, Eye, EyeOff, Layers, AlertCircle } from 'lucide-react';
 import { usePlatform } from '../../context/PlatformContext';
 
 export const Signup = () => {
   const navigate = useNavigate();
   const { registerUser, addToast } = usePlatform();
   const [formData, setFormData] = useState({
-    name: 'Sai Srikar',
-    email: 'saisrikar@example.com',
-    organization: 'BRIM Workspace',
+    name: '',
+    email: '',
+    organization: '',
     password: ''
   });
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
 
-  const handleSignup = (e) => {
+  const handleSignup = async (e) => {
     e.preventDefault();
-    if (!formData.name.trim()) {
-      addToast('Please enter your full name', 'error');
+    setErrorMsg('');
+
+    const trimmedName = formData.name.trim();
+    const trimmedEmail = formData.email.trim();
+    const trimmedOrg = formData.organization.trim();
+
+    if (trimmedName.length < 2) {
+      const msg = 'Please enter your full name (at least 2 characters).';
+      setErrorMsg(msg);
+      addToast(msg, 'error');
       return;
     }
-    if (!formData.email.trim()) {
-      addToast('Please provide an email address', 'error');
+    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      const msg = 'Please enter a valid email address.';
+      setErrorMsg(msg);
+      addToast(msg, 'error');
       return;
     }
-    if (!formData.password.trim()) {
-      addToast('Please choose a password', 'error');
+    if (!trimmedOrg) {
+      const msg = 'Please enter your organization or business name.';
+      setErrorMsg(msg);
+      addToast(msg, 'error');
       return;
     }
+    if (formData.password.trim().length < 6) {
+      const msg = 'Password must be at least 6 characters long.';
+      setErrorMsg(msg);
+      addToast(msg, 'error');
+      return;
+    }
+
     setLoading(true);
-    setTimeout(() => {
+    try {
+      await registerUser({
+        ...formData,
+        name: trimmedName,
+        email: trimmedEmail,
+        organization: trimmedOrg,
+      });
+      navigate('/', { replace: true });
+    } catch (err) {
+      setErrorMsg(err?.message || 'Could not create your account. Please try again.');
+    } finally {
       setLoading(false);
-      registerUser(formData);
-      navigate('/');
-    }, 400);
+    }
   };
 
   return (
@@ -164,7 +192,31 @@ export const Signup = () => {
             </p>
           </div>
 
-          <form onSubmit={handleSignup}>
+          {/* Inline Error Alert Banner */}
+          {errorMsg && (
+            <div
+              role="alert"
+              style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: '0.6rem',
+                padding: '0.75rem 0.9rem',
+                marginBottom: '1.25rem',
+                borderRadius: 'var(--radius-md)',
+                backgroundColor: 'rgba(225, 29, 72, 0.08)',
+                border: '1px solid rgba(225, 29, 72, 0.28)',
+                color: '#be123c',
+                fontSize: '0.84rem',
+                fontWeight: 500,
+                lineHeight: 1.45,
+              }}
+            >
+              <AlertCircle size={17} style={{ flexShrink: 0, marginTop: '1px' }} />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleSignup} noValidate>
             <div className="form-group">
               <label className="form-label">Full Name</label>
               <div className="input-wrapper">
@@ -174,8 +226,11 @@ export const Signup = () => {
                   required
                   className="form-input has-left-icon"
                   value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  placeholder="Sai Srikar"
+                  onChange={(e) => {
+                    setFormData({ ...formData, name: e.target.value });
+                    if (errorMsg) setErrorMsg('');
+                  }}
+                  placeholder="Enter your full name"
                   autoComplete="name"
                 />
               </div>
@@ -190,8 +245,11 @@ export const Signup = () => {
                   required
                   className="form-input has-left-icon"
                   value={formData.email}
-                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                  placeholder="saisrikar@example.com"
+                  onChange={(e) => {
+                    setFormData({ ...formData, email: e.target.value });
+                    if (errorMsg) setErrorMsg('');
+                  }}
+                  placeholder="you@company.com"
                   autoComplete="email"
                 />
               </div>
@@ -206,8 +264,11 @@ export const Signup = () => {
                   required
                   className="form-input has-left-icon"
                   value={formData.organization}
-                  onChange={(e) => setFormData({ ...formData, organization: e.target.value })}
-                  placeholder="BRIM Workspace"
+                  onChange={(e) => {
+                    setFormData({ ...formData, organization: e.target.value });
+                    if (errorMsg) setErrorMsg('');
+                  }}
+                  placeholder="Your company or workspace"
                   autoComplete="organization"
                 />
               </div>
@@ -223,8 +284,11 @@ export const Signup = () => {
                   className="form-input has-left-icon"
                   style={{ paddingRight: '2.5rem' }}
                   value={formData.password}
-                  onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                  placeholder="Create password"
+                  onChange={(e) => {
+                    setFormData({ ...formData, password: e.target.value });
+                    if (errorMsg) setErrorMsg('');
+                  }}
+                  placeholder="Create password (min. 6 characters)"
                   autoComplete="new-password"
                 />
                 <button

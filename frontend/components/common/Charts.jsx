@@ -4,22 +4,32 @@ import React, { useState } from 'react';
 export const VolumeAreaChart = ({ data = [] }) => {
   const [hoveredIdx, setHoveredIdx] = useState(null);
 
-  if (!data || data.length === 0) return null;
+  if (!data || data.length === 0) {
+    return (
+      <div style={{ padding: '2.25rem 1rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+        No activity recorded in this date range.
+      </div>
+    );
+  }
 
-  const maxTotal = Math.max(...data.map((d) => d.total), 70);
+  const maxTotal = Math.max(...data.map((d) => Math.max(d.total || 0, d.leads || 0)), 1);
   const width = 500;
   const height = 180;
   const paddingX = 35;
   const paddingY = 25;
 
-  const getX = (index) => paddingX + (index * (width - 2 * paddingX)) / (data.length - 1);
-  const getY = (val) => height - paddingY - (val / maxTotal) * (height - 2 * paddingY);
+  const getX = (index) =>
+    data.length <= 1
+      ? width / 2
+      : paddingX + (index * (width - 2 * paddingX)) / (data.length - 1);
+  const getY = (val) => height - paddingY - ((val || 0) / maxTotal) * (height - 2 * paddingY);
 
   const totalPoints = data.map((d, i) => `${getX(i)},${getY(d.total)}`).join(' ');
   const leadsPoints = data.map((d, i) => `${getX(i)},${getY(d.leads)}`).join(' ');
 
   const totalArea = `${getX(0)},${height - paddingY} ${totalPoints} ${getX(data.length - 1)},${height - paddingY}`;
   const leadsArea = `${getX(0)},${height - paddingY} ${leadsPoints} ${getX(data.length - 1)},${height - paddingY}`;
+  const labelStep = data.length > 10 ? Math.ceil(data.length / 7) : 1;
 
   return (
     <div style={{ width: '100%', position: 'relative' }}>
@@ -81,21 +91,23 @@ export const VolumeAreaChart = ({ data = [] }) => {
             <g key={i} onMouseEnter={() => setHoveredIdx(i)} onMouseLeave={() => setHoveredIdx(null)} style={{ cursor: 'pointer' }}>
               <circle cx={x} cy={yTotal} r={hoveredIdx === i ? 5 : 3.5} fill="#C85C4A" stroke="var(--bg-card)" strokeWidth="2" />
               <circle cx={x} cy={yLeads} r={hoveredIdx === i ? 4.5 : 3} fill="#2D7A5E" stroke="var(--bg-card)" strokeWidth="2" />
-              <text x={x} y={height - 6} textAnchor="middle" fill="var(--text-muted)" fontSize="10" fontWeight="500">
-                {d.date}
-              </text>
+              {(i % labelStep === 0 || i === data.length - 1) && (
+                <text x={x} y={height - 6} textAnchor="middle" fill="var(--text-muted)" fontSize="10" fontWeight="500">
+                  {d.date}
+                </text>
+              )}
             </g>
           );
         })}
       </svg>
 
       {/* Floating Tooltip */}
-      {hoveredIdx !== null && (
+      {hoveredIdx !== null && data[hoveredIdx] && (
         <div
           style={{
             position: 'absolute',
             top: 20,
-            left: `${(hoveredIdx / (data.length - 1)) * 75 + 10}%`,
+            left: `${data.length <= 1 ? 45 : (hoveredIdx / (data.length - 1)) * 75 + 10}%`,
             background: 'var(--bg-surface)',
             border: '1px solid var(--border-default)',
             borderRadius: 'var(--radius-md)',
@@ -111,6 +123,9 @@ export const VolumeAreaChart = ({ data = [] }) => {
           </div>
           <div style={{ color: '#C85C4A', fontWeight: 600 }}>Conversations: {data[hoveredIdx].total}</div>
           <div style={{ color: '#2D7A5E', fontWeight: 600 }}>Leads: {data[hoveredIdx].leads}</div>
+          {typeof data[hoveredIdx].messages === 'number' && (
+            <div style={{ color: 'var(--text-secondary)', fontWeight: 500 }}>Messages: {data[hoveredIdx].messages}</div>
+          )}
         </div>
       )}
     </div>
@@ -154,9 +169,17 @@ export const BhkBarChart = ({ distribution = [] }) => {
   );
 };
 
-// SVG Sentiment Donut Chart
-export const SentimentDonutChart = ({ items = [] }) => {
+// SVG Donut Chart
+export const SentimentDonutChart = ({ items = [], centerValue = '0', centerLabel = 'Total' }) => {
   let cumulativePercent = 0;
+
+  if (!items || items.length === 0) {
+    return (
+      <div style={{ padding: '2rem 1rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+        No breakdown data available.
+      </div>
+    );
+  }
 
   return (
     <div className="flex items-center gap-6" style={{ width: '100%' }}>
@@ -192,8 +215,8 @@ export const SentimentDonutChart = ({ items = [] }) => {
             justifyContent: 'center'
           }}
         >
-          <span style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--text-primary)', fontFamily: 'Plus Jakarta Sans, sans-serif' }}>92%</span>
-          <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)', fontWeight: 500 }}>Positive</span>
+          <span style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--text-primary)', fontFamily: 'Plus Jakarta Sans, sans-serif' }}>{centerValue}</span>
+          <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)', fontWeight: 500 }}>{centerLabel}</span>
         </div>
       </div>
 

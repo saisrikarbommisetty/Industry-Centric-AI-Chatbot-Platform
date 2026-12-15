@@ -1,4 +1,4 @@
-import { analyticsRepository } from '../../repositories/analytics.repository';
+import { analyticsRepository, AnalyticsQueryOptions } from '../../repositories/analytics.repository';
 
 export class AnalyticsService {
   async trackEvent(data: {
@@ -10,8 +10,18 @@ export class AnalyticsService {
     await analyticsRepository.recordEvent(data);
   }
 
-  async getProjectAnalytics(projectId: string): Promise<any> {
-    return analyticsRepository.getStatsByProjectId(projectId);
+  async getPlatformAnalytics(
+    user: { id: string; role: string },
+    options: AnalyticsQueryOptions = {}
+  ): Promise<any> {
+    return analyticsRepository.getPlatformAnalytics(user, options);
+  }
+
+  async getProjectAnalytics(
+    projectId: string,
+    options: AnalyticsQueryOptions = {}
+  ): Promise<any> {
+    return analyticsRepository.getStatsByProjectId(projectId, options);
   }
 }
 

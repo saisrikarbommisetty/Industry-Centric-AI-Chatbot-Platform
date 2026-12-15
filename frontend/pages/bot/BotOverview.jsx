@@ -16,16 +16,38 @@ import {
   Clock,
   Sparkles
 } from 'lucide-react';
+import { api } from '../../utils/api';
 import { createInitialSession } from '../../utils/conversationEngine';
 
 export const BotOverview = () => {
   const { botId } = useParams();
   const navigate = useNavigate();
-  const { bots, knowledgeSources, conversations, sendChatMessage, addToast } = usePlatform();
+  const { bots, knowledgeSources, sendChatMessage, addToast } = usePlatform();
 
-  const currentBot = bots.find((b) => b.id === botId) || bots[0];
+  const currentBot = bots.find((b) => b.id === botId || b.slug === botId) || bots[0];
   const botSources = knowledgeSources.filter((k) => k.botId === currentBot?.id);
-  const botConversations = conversations.filter((c) => c.botId === currentBot?.id);
+  const [botStats, setBotStats] = useState(null);
+
+  React.useEffect(() => {
+    if (!botId) return;
+    let active = true;
+    api.analytics
+      .getProjectAnalytics(botId, {
+        range: 'all',
+        tzOffsetMinutes: new Date().getTimezoneOffset(),
+      })
+      .then((res) => {
+        if (active && res?.success && res?.data) {
+          setBotStats(res.data);
+        }
+      })
+      .catch(() => {
+        if (active) setBotStats(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [botId]);
 
   // Quick Live Test Panel State
   const [session, setSession] = useState(() => createInitialSession(currentBot));
@@ -95,8 +117,10 @@ export const BotOverview = () => {
                 <MessageSquare size={16} />
               </div>
             </div>
-            <div className="stat-value">{currentBot?.totalConversations || botConversations.length || 342}</div>
-            <span className="text-muted" style={{ fontSize: '0.72rem' }}>customer sessions</span>
+            <div className="stat-value">{botStats?.overview ? botStats.overview.totalConversations : 0}</div>
+            <span className="text-muted" style={{ fontSize: '0.72rem' }}>
+              {botStats?.overview ? `${botStats.overview.totalMessages} total messages` : 'customer sessions'}
+            </span>
           </div>
 
           <div className="stat-card">
@@ -106,8 +130,10 @@ export const BotOverview = () => {
                 <Users size={16} />
               </div>
             </div>
-            <div className="stat-value">{currentBot?.leadCount || 28}</div>
-            <span className="text-success" style={{ fontSize: '0.72rem', fontWeight: 600 }}>Qualified Inquiries</span>
+            <div className="stat-value">{botStats?.overview ? botStats.overview.totalLeadsCaptured : 0}</div>
+            <span className="text-success" style={{ fontSize: '0.72rem', fontWeight: 600 }}>
+              {botStats?.overview ? `${botStats.overview.leadConversionRate}% conversion rate` : 'Qualified Inquiries'}
+            </span>
           </div>
 
           <div className="stat-card">
@@ -117,19 +143,25 @@ export const BotOverview = () => {
                 <BookOpen size={16} />
               </div>
             </div>
-            <div className="stat-value">{botSources.length || currentBot?.sourcesCount || 5}</div>
+            <div className="stat-value">
+              {botStats?.overview?.knowledgeSourcesCount ?? botSources.length ?? 0}
+            </div>
             <span className="text-muted" style={{ fontSize: '0.72rem' }}>Websites & Documents</span>
           </div>
 
           <div className="stat-card">
             <div className="flex items-center justify-between">
               <span className="text-muted" style={{ fontSize: '0.8rem', fontWeight: 600 }}>Assistant Status</span>
-              <span className="badge badge-success">Active</span>
+              <span className={`badge ${botStats?.project?.isActive === false ? 'badge-neutral' : 'badge-success'}`}>
+                {botStats?.project?.isActive === false ? 'Inactive' : 'Active'}
+              </span>
             </div>
             <div className="stat-value" style={{ fontSize: '1.35rem', color: 'var(--text-primary)' }}>
-              Ready & Live
+              {botStats?.project?.isActive === false ? 'Paused' : 'Ready & Live'}
             </div>
-            <span className="text-muted" style={{ fontSize: '0.72rem' }}>Avg response time: {currentBot?.avgResponseTime || '0.8s'}</span>
+            <span className="text-muted" style={{ fontSize: '0.72rem' }}>
+              {botStats?.overview ? `${botStats.overview.uniqueVisitors} unique visitors` : 'Live database status'}
+            </span>
           </div>
         </div>
 

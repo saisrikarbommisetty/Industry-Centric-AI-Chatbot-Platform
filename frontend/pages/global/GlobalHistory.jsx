@@ -10,6 +10,7 @@ import {
   Clock
 } from 'lucide-react';
 import { usePlatform } from '../../context/PlatformContext';
+import { downloadCsv } from '../../utils/csvExport';
 
 export const GlobalHistory = () => {
   const navigate = useNavigate();
@@ -26,7 +27,44 @@ export const GlobalHistory = () => {
   });
 
   const handleExportAll = () => {
-    addToast('Conversation log exported as CSV', 'success');
+    if (!filteredConversations || filteredConversations.length === 0) {
+      addToast('No conversations available to export.', 'error');
+      return;
+    }
+
+    const rows = [
+      [
+        'Conversation ID',
+        'Visitor Name',
+        'Email',
+        'Phone',
+        'Assistant',
+        'Interest',
+        'Budget',
+        'Lead Status',
+        'Channel',
+        'Timestamp',
+        'Duration',
+        'Messages',
+      ],
+      ...filteredConversations.map((c) => [
+        c.id,
+        c.userName || 'Website Visitor',
+        c.userEmail || '',
+        c.userPhone || '',
+        c.botName || '',
+        c.leadInterest || '',
+        c.budget || '',
+        c.leadStatus || '',
+        c.channel || 'Web Assistant',
+        c.timestamp || '',
+        c.duration || '',
+        c.messagesCount ?? (c.transcript ? c.transcript.length : 0),
+      ]),
+    ];
+
+    downloadCsv(`brim-conversations-${new Date().toISOString().slice(0, 10)}.csv`, rows);
+    addToast(`Exported ${filteredConversations.length} conversation(s) as CSV`, 'success');
   };
 
   return (
@@ -42,7 +80,11 @@ export const GlobalHistory = () => {
           </p>
         </div>
 
-        <button className="btn btn-secondary btn-sm" onClick={handleExportAll}>
+        <button
+          className="btn btn-secondary btn-sm"
+          onClick={handleExportAll}
+          disabled={filteredConversations.length === 0}
+        >
           <Download size={14} />
           <span>Export CSV</span>
         </button>

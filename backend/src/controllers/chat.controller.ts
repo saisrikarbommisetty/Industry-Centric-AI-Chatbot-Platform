@@ -29,6 +29,69 @@ export class ChatController {
     }
   }
 
+  async streamMessage(req: Request, res: Response) {
+    const { projectId, sessionId, message, visitorId, context } = req.body;
+
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    let clientDisconnected = false;
+    let emittedTokens = false;
+
+    req.on('close', () => {
+      clientDisconnected = true;
+    });
+
+    const sendEvent = (event: string, data: unknown) => {
+      if (!clientDisconnected && !res.writableEnded) {
+        res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      }
+    };
+
+    try {
+      const result = await conversationService.processMessage({
+        projectId,
+        sessionId,
+        message,
+        visitorId,
+        clientContext: context,
+        headers: req.headers,
+        onToken: (token: string) => {
+          if (!token) return;
+          emittedTokens = true;
+          sendEvent('token', { token });
+        },
+      });
+
+      // For deterministic/fallback responses that didn't stream from OpenAI,
+      // emit smooth word chunks so the UI streams consistently.
+      if (!emittedTokens && result?.message && !clientDisconnected) {
+        const chunks = result.message.match(/\S+\s*/g) || [result.message];
+        for (const chunk of chunks) {
+          if (clientDisconnected) break;
+          sendEvent('token', { token: chunk });
+          await new Promise((resolve) => setTimeout(resolve, 12));
+        }
+      }
+
+      sendEvent('done', {
+        success: true,
+        data: result,
+      });
+    } catch (error: any) {
+      sendEvent('error', {
+        message: error?.message || 'Failed to stream chat response',
+      });
+    } finally {
+      if (!res.writableEnded) {
+        res.end();
+      }
+    }
+  }
+
   async createSession(req: Request, res: Response, next: NextFunction) {
     try {
       const { projectId, visitorId, userName, location } = req.body;

@@ -1,45 +1,54 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { ArrowRight, Lock, Mail, Sparkles, ShieldCheck, CheckCircle2, Eye, EyeOff } from 'lucide-react';
+import { ArrowRight, Lock, Mail, Sparkles, ShieldCheck, CheckCircle2, Eye, EyeOff, AlertCircle } from 'lucide-react';
 import { usePlatform } from '../../context/PlatformContext';
 
 export const Login = () => {
   const navigate = useNavigate();
   const { loginUser, addToast } = usePlatform();
-  const [email, setEmail] = useState('saisrikar@example.com');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
 
-  const handleLogin = (e) => {
+  const handleLogin = async (e) => {
     e.preventDefault();
-    if (!email.trim()) {
-      addToast('Please enter your email address', 'error');
+    setErrorMsg('');
+
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) {
+      const msg = 'Please enter your email address.';
+      setErrorMsg(msg);
+      addToast(msg, 'error');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      const msg = 'Please enter a valid email address.';
+      setErrorMsg(msg);
+      addToast(msg, 'error');
       return;
     }
     if (!password.trim()) {
-      addToast('Please enter your password', 'error');
+      const msg = 'Please enter your password.';
+      setErrorMsg(msg);
+      addToast(msg, 'error');
       return;
     }
-    setLoading(true);
-    setTimeout(() => {
-      setLoading(false);
-      const res = loginUser(email, password);
-      if (res && res.success) {
-        navigate('/');
-      }
-    }, 400);
-  };
 
-  const handleDemoLogin = () => {
     setLoading(true);
-    setTimeout(() => {
-      setLoading(false);
-      const res = loginUser('saisrikar@example.com', 'saisrikarbrim@123');
+    try {
+      const res = await loginUser(trimmedEmail, password);
       if (res && res.success) {
-        navigate('/');
+        navigate('/', { replace: true });
+      } else {
+        setErrorMsg(res?.error || 'Invalid email or password. Please check your credentials and try again.');
       }
-    }, 300);
+    } catch (err) {
+      setErrorMsg(err?.message || 'Unable to sign in right now. Please try again.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -166,48 +175,32 @@ export const Login = () => {
             </p>
           </div>
 
-          {/* Clean Demo Account Info with 1-Click Demo Login (Email Only, NO password shown) */}
-          <div 
-            style={{
-              background: 'var(--bg-app)',
-              border: '1px solid var(--border-default)',
-              borderRadius: 'var(--radius-lg)',
-              padding: '0.85rem 1rem',
-              marginBottom: '1.5rem',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '1rem'
-            }}
-          >
-            <div>
-              <div style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--primary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                Demo Account
-              </div>
-              <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)', marginTop: '0.15rem' }}>
-                saisrikar@example.com
-              </div>
-            </div>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
+          {/* Inline Error Alert Banner */}
+          {errorMsg && (
+            <div
+              role="alert"
               style={{
-                fontSize: '0.78rem',
-                fontWeight: 600,
-                padding: '0.45rem 0.85rem',
-                whiteSpace: 'nowrap',
-                flexShrink: 0
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: '0.6rem',
+                padding: '0.75rem 0.9rem',
+                marginBottom: '1.25rem',
+                borderRadius: 'var(--radius-md)',
+                backgroundColor: 'rgba(225, 29, 72, 0.08)',
+                border: '1px solid rgba(225, 29, 72, 0.28)',
+                color: '#be123c',
+                fontSize: '0.84rem',
+                fontWeight: 500,
+                lineHeight: 1.45,
               }}
-              onClick={handleDemoLogin}
-              disabled={loading}
             >
-              <Sparkles size={13} style={{ color: 'var(--primary)' }} />
-              <span>Demo Login</span>
-            </button>
-          </div>
+              <AlertCircle size={17} style={{ flexShrink: 0, marginTop: '1px' }} />
+              <span>{errorMsg}</span>
+            </div>
+          )}
 
           {/* Standard Login Form */}
-          <form onSubmit={handleLogin}>
+          <form onSubmit={handleLogin} noValidate>
             <div className="form-group">
               <label className="form-label">Email Address</label>
               <div className="input-wrapper">
@@ -217,8 +210,11 @@ export const Login = () => {
                   required
                   className="form-input has-left-icon"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="saisrikar@example.com"
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    if (errorMsg) setErrorMsg('');
+                  }}
+                  placeholder="you@company.com"
                   autoComplete="email"
                 />
               </div>
@@ -234,7 +230,10 @@ export const Login = () => {
                   className="form-input has-left-icon"
                   style={{ paddingRight: '2.5rem' }}
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (errorMsg) setErrorMsg('');
+                  }}
                   placeholder="Enter your password"
                   autoComplete="current-password"
                 />

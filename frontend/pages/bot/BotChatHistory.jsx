@@ -53,7 +53,10 @@ export const BotChatHistory = () => {
     const a = document.createElement('a');
     a.href = url;
     a.download = `Transcript_${selectedConv.userName.replace(/\s+/g, '_')}.txt`;
+    document.body.appendChild(a);
     a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
     addToast('Conversation transcript downloaded', 'success');
   };
 

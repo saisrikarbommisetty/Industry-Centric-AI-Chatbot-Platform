@@ -408,7 +408,8 @@ Respond with JSON.
     userMessage: string,
     groundedContext: string = '',
     temperatureOrConfig?: number | { botName?: string; industry?: string; industryName?: string; isRealEstate?: boolean; websiteUrl?: string; systemInstructions?: string; description?: string },
-    botConfigArg?: { botName?: string; industry?: string; industryName?: string; isRealEstate?: boolean; websiteUrl?: string; systemInstructions?: string; description?: string }
+    botConfigArg?: { botName?: string; industry?: string; industryName?: string; isRealEstate?: boolean; websiteUrl?: string; systemInstructions?: string; description?: string },
+    onToken?: (token: string) => void
   ): Promise<AIServiceResponse> {
     const temperature = typeof temperatureOrConfig === 'number' ? temperatureOrConfig : 0.2;
     const resolvedBotConfig = (typeof temperatureOrConfig === 'object' && temperatureOrConfig !== null ? temperatureOrConfig : botConfigArg) as any;
@@ -479,27 +480,61 @@ ${isPrycoons ? 'Provide expert, helpful real estate guidance relevant to Ahmedab
 
         // Fast, crisp completion bounded to 300 tokens (typically 0.8-1.4s)
         const startTime = Date.now();
-        const completion = await this.client.chat.completions.create(
-          {
-            model: mName,
-            messages,
-            temperature,
-            max_tokens: 300,
-          },
-          {
-            timeout: 10000,
+        if (onToken) {
+          const stream = await this.client.chat.completions.create(
+            {
+              model: mName,
+              messages,
+              temperature,
+              max_tokens: 300,
+              stream: true,
+            },
+            {
+              timeout: 15000,
+            }
+          );
+
+          let streamedText = '';
+          for await (const chunk of stream) {
+            const delta = chunk.choices?.[0]?.delta?.content;
+            if (delta) {
+              streamedText += delta;
+              onToken(delta);
+            }
           }
-        );
 
-        const durationMs = Date.now() - startTime;
-        logger.info(`OpenAI chat completion completed in ${durationMs}ms using model: ${mName}`);
+          const durationMs = Date.now() - startTime;
+          logger.info(`OpenAI streaming completion finished in ${durationMs}ms using model: ${mName}`);
 
-        const candidateText = completion.choices?.[0]?.message?.content;
-        if (candidateText && candidateText.trim() !== '') {
-          return {
-            text: candidateText.trim(),
-            source: 'openai',
-          };
+          if (streamedText.trim() !== '') {
+            return {
+              text: streamedText.trim(),
+              source: 'openai',
+            };
+          }
+        } else {
+          const completion = await this.client.chat.completions.create(
+            {
+              model: mName,
+              messages,
+              temperature,
+              max_tokens: 300,
+            },
+            {
+              timeout: 10000,
+            }
+          );
+
+          const durationMs = Date.now() - startTime;
+          logger.info(`OpenAI chat completion completed in ${durationMs}ms using model: ${mName}`);
+
+          const candidateText = completion.choices?.[0]?.message?.content;
+          if (candidateText && candidateText.trim() !== '') {
+            return {
+              text: candidateText.trim(),
+              source: 'openai',
+            };
+          }
         }
       } catch (error: any) {
         const errMsg = error?.message || 'Unknown OpenAI error';

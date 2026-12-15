@@ -42,13 +42,21 @@ async function request(endpoint, options = {}) {
       if (res.status === 401 && endpoint !== '/api/auth/login') {
         localStorage.removeItem('brim_jwt_token');
       }
-      throw new Error(data?.error?.message || `HTTP ${res.status}: ${res.statusText}`);
+      let errorMessage = data?.error?.message || data?.message || `HTTP ${res.status}: ${res.statusText}`;
+      if (Array.isArray(data?.error?.details) && data.error.details.length > 0) {
+        errorMessage = data.error.details.map((d) => d.message).filter(Boolean).join('. ');
+      }
+      throw new Error(errorMessage);
     }
 
     return data;
   } catch (error) {
-    console.warn(`[API] ${endpoint} request failed:`, error.message);
-    throw error;
+    const isNetworkError = error instanceof TypeError || /failed to fetch|networkerror|load failed/i.test(error.message || '');
+    const friendlyError = isNetworkError
+      ? new Error('Unable to connect to the server. Please make sure the backend is running and try again.')
+      : error;
+    console.warn(`[API] ${endpoint} request failed:`, friendlyError.message);
+    throw friendlyError;
   }
 }
 
@@ -73,6 +81,86 @@ export const api = {
         method: 'POST',
         body: JSON.stringify(params),
       }),
+    streamMessage: async (params, { onToken, onDone, onError, signal } = {}) => {
+      const token = localStorage.getItem('brim_jwt_token');
+      const headers = {
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      };
+
+      const res = await fetch(`${BASE_URL}/api/chat/message/stream`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(params),
+        signal,
+      });
+
+      if (!res.ok || !res.body) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.error?.message || `HTTP ${res.status}: ${res.statusText}`);
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let buffer = '';
+      let finalPayload = null;
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        buffer = buffer.replace(/\r\n/g, '\n');
+
+        let boundaryIndex = buffer.indexOf('\n\n');
+        while (boundaryIndex !== -1) {
+          const rawEvent = buffer.slice(0, boundaryIndex);
+          buffer = buffer.slice(boundaryIndex + 2);
+          boundaryIndex = buffer.indexOf('\n\n');
+
+          if (!rawEvent.trim()) continue;
+
+          let eventName = 'message';
+          const dataLines = [];
+          for (const line of rawEvent.split('\n')) {
+            if (line.startsWith('event:')) {
+              eventName = line.slice(6).trim();
+            } else if (line.startsWith('data:')) {
+              dataLines.push(line.slice(5).trimStart());
+            }
+          }
+
+          if (dataLines.length === 0) continue;
+          const rawData = dataLines.join('\n');
+          let parsed = null;
+          try {
+            parsed = JSON.parse(rawData);
+          } catch {
+            parsed = rawData;
+          }
+
+          if (eventName === 'token') {
+            if (parsed?.token && typeof onToken === 'function') {
+              onToken(parsed.token);
+            }
+          } else if (eventName === 'done') {
+            finalPayload = parsed;
+            if (typeof onDone === 'function') {
+              onDone(parsed);
+            }
+          } else if (eventName === 'error') {
+            const err = new Error(parsed?.message || 'Streaming error');
+            if (typeof onError === 'function') {
+              onError(err);
+            }
+            throw err;
+          }
+        }
+      }
+
+      return finalPayload;
+    },
     createSession: (params) =>
       request('/api/chat/session', {
         method: 'POST',
@@ -169,8 +257,22 @@ export const api = {
   },
 
   analytics: {
+    getPlatformAnalytics: (params = {}) => {
+      const cleanParams = Object.fromEntries(
+        Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '')
+      );
+      const qs = new URLSearchParams(cleanParams).toString();
+      return request(`/api/analytics/platform${qs ? `?${qs}` : ''}`);
+    },
+    getProjectAnalytics: (projectId, params = {}) => {
+      const cleanParams = Object.fromEntries(
+        Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '')
+      );
+      const qs = new URLSearchParams(cleanParams).toString();
+      return request(`/api/analytics/project/${encodeURIComponent(projectId)}${qs ? `?${qs}` : ''}`);
+    },
     getStats: (projectId) =>
-      request(`/api/projects/${projectId}/analytics`),
+      request(`/api/analytics/project/${encodeURIComponent(projectId)}`),
     trackEvent: (eventData) =>
       request('/api/analytics/event', {
         method: 'POST',

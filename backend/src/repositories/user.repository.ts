@@ -48,7 +48,7 @@ export class UserRepository {
 
   async create(data: { name: string; email: string; password: string; organization?: string; role?: string }): Promise<any> {
     const cleanEmail = data.email.trim().toLowerCase();
-    const passwordHash = await bcrypt.hash(data.password, 10);
+    const passwordHash = await bcrypt.hash(data.password, 8);
     const id = `usr-${Date.now()}`;
     const userRecord = {
       id,
