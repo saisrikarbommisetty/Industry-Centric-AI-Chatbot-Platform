@@ -1,5 +1,11 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect } from 'react';
 import { 
+  INITIAL_BOTS, 
+  INITIAL_KNOWLEDGE_SOURCES, 
+  INITIAL_CONVERSATIONS, 
+  DEMO_USER,
+  DEMO_USERS,
+  PRYCOONS_PROJECTS,
   MOCK_ANALYTICS
 } from '../data/mockData';
 import { 
@@ -11,62 +17,63 @@ import { api } from '../utils/api';
 
 const PlatformContext = createContext();
 
-function mapBackendProjectToBot(p) {
-  return {
-    id: p.id,
-    slug: p.slug || p.id,
-    name: p.name,
-    businessName: p.name,
-    avatar: p.avatar || (p.industry === 'real-estate' ? '🏢' : '🤖'),
-    industryId: p.industry || 'general',
-    industryName: p.industryName || p.industry || 'Business',
-    websiteUrl: p.websiteUrl || '',
-    description: p.description || '',
-    status: p.isActive === false ? 'inactive' : 'active',
-    isActive: p.isActive !== false,
-    tone: p.tone || 'Professional & Consultative',
-    welcomeMessage: p.welcomeMessage || `Welcome to ${p.name}! How can we help you today?`,
-    systemInstructions: p.systemInstructions || '',
-    promptGuidelines: p.systemInstructions || '',
-    leadCaptureEnabled: p.leadCaptureEnabled !== undefined ? p.leadCaptureEnabled : true,
-    leadCaptureFields: p.leadCaptureFields || ['name', 'phone', 'email'],
-    primaryColor: p.primaryColor || '#C85C4A',
-    suggestedQuestions: Array.isArray(p.suggestedQuestions) ? p.suggestedQuestions : [],
-    sourcesCount: p._count?.knowledgeSources ?? p.sourcesCount ?? 0,
-    totalConversations: p._count?.chatSessions ?? p.totalConversations ?? 0,
-    leadCount: p._count?.leads ?? p.leadCount ?? 0,
-    createdAt: p.createdAt,
-  };
-}
-
 export const PlatformProvider = ({ children }) => {
   // Theme State - Default to warm light mode
   const [theme, setTheme] = useState(() => {
     return localStorage.getItem('brim_theme') || 'light';
   });
 
-  // Auth State
+  // Auth State - Single demo workspace session
   const [isAuthenticated, setIsAuthenticated] = useState(() => {
-    return localStorage.getItem('brim_auth') === 'true' && Boolean(localStorage.getItem('brim_jwt_token'));
+    return localStorage.getItem('brim_auth') === 'true';
   });
 
   const [currentUser, setCurrentUser] = useState(() => {
     const saved = localStorage.getItem('brim_user');
-    try {
-      return saved && localStorage.getItem('brim_jwt_token') ? JSON.parse(saved) : null;
-    } catch {
-      return null;
-    }
+    return saved ? JSON.parse(saved) : (localStorage.getItem('brim_auth') === 'true' ? DEMO_USER : null);
   });
 
-  // Assistants / Bots State (populated from backend database, no demo bots)
-  const [bots, setBots] = useState([]);
+  // Assistants / Bots State
+  const [bots, setBots] = useState(() => {
+    const saved = localStorage.getItem('brim_bots');
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved);
+        return parsed.map((b) =>
+          b.id === 'prycoons-ai' && (b.name.includes('BRIM') || b.welcomeMessage?.includes('BRIM'))
+            ? { ...b, name: 'Prycoons Real Estate Assistant', welcomeMessage: 'Welcome to Prycoons! How can we help with your property search?' }
+            : b
+        );
+      } catch {
+        return INITIAL_BOTS;
+      }
+    }
+    return INITIAL_BOTS;
+  });
 
   // Knowledge Sources State
-  const [knowledgeSources, setKnowledgeSources] = useState([]);
+  const [knowledgeSources, setKnowledgeSources] = useState(() => {
+    const saved = localStorage.getItem('brim_knowledge');
+    return saved ? JSON.parse(saved) : INITIAL_KNOWLEDGE_SOURCES;
+  });
 
   // Conversations State
-  const [conversations, setConversations] = useState([]);
+  const [conversations, setConversations] = useState(() => {
+    const saved = localStorage.getItem('brim_conversations');
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved);
+        return parsed.map((c) =>
+          c.botName && c.botName.includes('BRIM Real Estate')
+            ? { ...c, botName: 'Prycoons Real Estate Assistant' }
+            : c
+        );
+      } catch {
+        return INITIAL_CONVERSATIONS;
+      }
+    }
+    return INITIAL_CONVERSATIONS;
+  });
 
   // Toast Notifications
   const [toasts, setToasts] = useState([]);
@@ -100,34 +107,18 @@ export const PlatformProvider = ({ children }) => {
     localStorage.setItem('brim_conversations', JSON.stringify(conversations));
   }, [conversations]);
 
-  // Verify existing JWT token and load real projects from backend when authenticated
-  const refreshProjects = useCallback(async () => {
-    if (!localStorage.getItem('brim_jwt_token')) return;
-    try {
-      const res = await api.projects.list();
-      if (res?.success && Array.isArray(res?.data)) {
-        setBots(res.data.map(mapBackendProjectToBot));
-      }
-    } catch (err) {
-      console.warn('[PlatformContext] Failed to load projects:', err.message);
-    }
-  }, []);
-
+  // Verify existing JWT token on mount; clear stale unauthenticated sessions
   useEffect(() => {
-    if (isAuthenticated && !localStorage.getItem('brim_jwt_token')) {
-      setCurrentUser(null);
-      setIsAuthenticated(false);
-      setBots([]);
-      setKnowledgeSources([]);
-      setConversations([]);
-      localStorage.removeItem('brim_user');
-      localStorage.removeItem('brim_auth');
-      return;
+    async function verifySession() {
+      if (isAuthenticated && !localStorage.getItem('brim_jwt_token')) {
+        setCurrentUser(null);
+        setIsAuthenticated(false);
+        localStorage.removeItem('brim_user');
+        localStorage.removeItem('brim_auth');
+      }
     }
-    if (isAuthenticated) {
-      refreshProjects();
-    }
-  }, [isAuthenticated, refreshProjects]);
+    verifySession();
+  }, [isAuthenticated]);
 
   // Toast Dispatcher
   const addToast = (message, type = 'info', duration = 3500) => {
@@ -189,15 +180,9 @@ export const PlatformProvider = ({ children }) => {
   const logoutUser = () => {
     setCurrentUser(null);
     setIsAuthenticated(false);
-    setBots([]);
-    setKnowledgeSources([]);
-    setConversations([]);
     localStorage.removeItem('brim_user');
     localStorage.removeItem('brim_auth');
     localStorage.removeItem('brim_jwt_token');
-    localStorage.removeItem('brim_bots');
-    localStorage.removeItem('brim_knowledge');
-    localStorage.removeItem('brim_conversations');
     addToast('Signed out of workspace', 'info');
   };
 
@@ -315,29 +300,16 @@ export const PlatformProvider = ({ children }) => {
     return newBot;
   };
 
-  const updateBot = async (botId, updates) => {
+  const updateBot = (botId, updates) => {
     setBots((prev) => prev.map((b) => (b.id === botId ? { ...b, ...updates } : b)));
-    try {
-      await api.projects.update(botId, {
-        ...updates,
-        ...(updates.status ? { isActive: updates.status === 'active' } : {}),
-      });
-    } catch (err) {
-      console.warn('Backend project update notice:', err.message);
-    }
     addToast('Assistant settings updated successfully', 'success');
   };
 
-  const deleteBot = async (botId) => {
+  const deleteBot = (botId) => {
     const bot = bots.find((b) => b.id === botId);
     setBots((prev) => prev.filter((b) => b.id !== botId));
     setKnowledgeSources((prev) => prev.filter((k) => k.botId !== botId));
     setConversations((prev) => prev.filter((c) => c.botId !== botId));
-    try {
-      await api.projects.delete(botId);
-    } catch (err) {
-      console.warn('Backend project delete notice:', err.message);
-    }
     addToast(`Assistant "${bot?.name || botId}" deleted`, 'info');
   };
 

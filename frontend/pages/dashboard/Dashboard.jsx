@@ -131,7 +131,7 @@ export const Dashboard = () => {
       </div>
 
       {/* Primary Active Assistant Spotlight Card */}
-      {primaryBot ? (
+      {primaryBot && (
         <div
           className="card"
           style={{
@@ -221,35 +221,6 @@ export const Dashboard = () => {
               </button>
             </div>
           </div>
-        </div>
-      ) : (
-        <div
-          className="card"
-          style={{
-            background: 'var(--bg-surface)',
-            border: '1px solid var(--border-default)',
-            borderRadius: 'var(--radius-xl)',
-            padding: '1.75rem',
-            marginBottom: '1.75rem',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '1rem',
-          }}
-        >
-          <div>
-            <h2 style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--text-primary)' }}>
-              Create your first AI assistant
-            </h2>
-            <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
-              Connect your website, documents, and instructions to launch a grounded customer assistant.
-            </p>
-          </div>
-          <button className="btn btn-primary" onClick={() => navigate('/bots/create')}>
-            <Plus size={15} />
-            <span>Create Assistant</span>
-          </button>
         </div>
       )}
 
