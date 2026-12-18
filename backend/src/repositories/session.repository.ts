@@ -55,11 +55,6 @@ export class SessionRepository {
       try {
         return await prisma.chatSession.create({ data: sessionRecord as any });
       } catch (err: any) {
-        // Handle concurrent create race for the same session ID
-        if (err?.code === 'P2002') {
-          const existing = await prisma.chatSession.findUnique({ where: { id } }).catch(() => null);
-          if (existing) return existing;
-        }
         logger.warn(`createSession DB error: ${err.message}. Storing in memory.`);
       }
     }
@@ -97,10 +92,7 @@ export class SessionRepository {
 
     if (isDatabaseConnected) {
       try {
-        const res = await prisma.chatSession.updateMany({ where: { id }, data: patch as any });
-        if (res.count > 0) {
-          return await prisma.chatSession.findUnique({ where: { id } });
-        }
+        return await prisma.chatSession.update({ where: { id }, data: patch as any });
       } catch (err: any) {
         logger.warn(`updateSession DB error: ${err.message}.`);
       }
