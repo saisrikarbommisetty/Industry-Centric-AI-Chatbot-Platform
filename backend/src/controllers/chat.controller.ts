@@ -95,9 +95,13 @@ export class ChatController {
   async createSession(req: Request, res: Response, next: NextFunction) {
     try {
       const { projectId, visitorId, userName, location } = req.body;
+      const project = (await projectRepository.findById(projectId)) || (await projectRepository.findBySlug(projectId));
+      if (!project) {
+        return next(new AppError('Project not found', 404, 'PROJECT_NOT_FOUND'));
+      }
 
       const session = await sessionRepository.createSession({
-        projectId,
+        projectId: project.id,
         visitorId,
         userName,
         location,

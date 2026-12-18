@@ -18,6 +18,7 @@ import { analyticsService } from '../analytics/analytics.service';
 import { GROUNDED_CHATBOT_SYSTEM_PROMPT, MARKETING_AGENCY_SYSTEM_PROMPT, buildDynamicSystemPrompt } from '../../prompts';
 import { localityDiscoveryService } from '../crawler/localityDiscovery.service';
 import { logger } from '../../utils/logger';
+import { AppError } from '../../middleware/errorHandler.middleware';
 import { OFFICIAL_PRYCOONS_CONTACT } from '../../config/organization';
 import { visitService } from '../visits/visit.service';
 import {
@@ -66,40 +67,41 @@ export class ConversationService {
 
     const isLocationShared = textLower.startsWith('location_shared:') || textLower.includes('shared location:');
 
-    // 1. Concurrently kick off Project fetch and Session resolution in parallel
-    const projectPromise = (async () => {
-      return (await projectRepository.findById(projectId)) || (await projectRepository.findBySlug(projectId));
-    })();
+    // 1. Resolve Project first so we always use the real Project.id (never a slug or missing ID)
+    const project = (await projectRepository.findById(projectId)) || (await projectRepository.findBySlug(projectId));
+    if (!project) {
+      throw new AppError(`Assistant project "${projectId}" not found`, 404, 'PROJECT_NOT_FOUND');
+    }
+    const resolvedProjectId = project.id;
 
-    const sessionPromise = (async () => {
-      let s = params.sessionId ? await sessionRepository.getSessionById(params.sessionId) : null;
-      if (!s) {
-        s = await sessionRepository.createSession({
-          id: params.sessionId,
-          projectId,
-          visitorId: params.visitorId,
-          sessionMetadata: {
-            state: 'GREETING',
-            stepIndex: 0,
-            discovery: {},
-            lead: {},
-            displayedPropertyTitles: [],
-            displayedProperties: [],
-            explicitSearchRequested: false,
-          },
-        });
-      }
-      return s;
-    })();
+    let session = params.sessionId ? await sessionRepository.getSessionById(params.sessionId) : null;
+    if (!session) {
+      session = await sessionRepository.createSession({
+        id: params.sessionId,
+        projectId: resolvedProjectId,
+        visitorId: params.visitorId,
+        sessionMetadata: {
+          state: 'GREETING',
+          stepIndex: 0,
+          discovery: {},
+          lead: {},
+          displayedPropertyTitles: [],
+          displayedProperties: [],
+          explicitSearchRequested: false,
+        },
+      });
+    }
 
-    const [project, session] = await Promise.all([projectPromise, sessionPromise]);
-    const projectName = project?.name || (projectId.toLowerCase().includes('prycoons') ? 'Prycoons Real Estate Assistant' : 'AI Assistant');
-    const industry = (project?.industry || (projectId.toLowerCase().includes('prycoons') ? 'real-estate' : 'general')).toLowerCase();
-    const websiteUrl = project?.websiteUrl || (projectId.toLowerCase().includes('prycoons') ? 'https://prycoons.com/' : '');
+    const projectName = project.name || 'AI Assistant';
+    const industry = (project.industry || 'general').toLowerCase();
+    const websiteUrl = project.websiteUrl || '';
 
-    const isPrycoons = project
-      ? (project.id === 'prycoons' || project.slug === 'prycoons' || project.id === 'prycoons-ai' || project.slug === 'prycoons-ai' || project.name.toLowerCase().includes('prycoons'))
-      : (projectId.toLowerCase().includes('prycoons') || projectId === 'default' || projectId === 'prycoons-ai');
+    const isPrycoons =
+      project.id === 'prycoons' ||
+      project.slug === 'prycoons' ||
+      project.id === 'prycoons-ai' ||
+      project.slug === 'prycoons-ai' ||
+      project.name.toLowerCase().includes('prycoons');
     const isRealEstate = (industry === 'real-estate' || industry === 'real_estate' || isPrycoons);
 
     const sessionId = session.id;
@@ -128,7 +130,7 @@ export class ConversationService {
     });
     analyticsService
       .trackEvent({
-        projectId,
+        projectId: resolvedProjectId,
         sessionId,
         eventType: 'message_sent',
       })
@@ -140,7 +142,7 @@ export class ConversationService {
     // use the isolated knowledge pipeline strictly grounded in their own website and brand configuration.
     if (!isPrycoons) {
       return this.processGeneralIndustryMessage({
-        projectId: project ? project.id : projectId,
+        projectId: resolvedProjectId,
         sessionId,
         userText,
         textLower,
