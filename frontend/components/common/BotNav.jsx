@@ -3,6 +3,7 @@ import { NavLink, useParams, useNavigate } from 'react-router-dom';
 import { 
   Activity, 
   MessageSquare, 
+  Users,
   BarChart2, 
   BookOpen, 
   Share2, 
@@ -88,6 +89,14 @@ export const BotNav = () => {
         >
           <MessageSquare size={15} />
           <span>Conversations</span>
+        </NavLink>
+
+        <NavLink 
+          to={`/bots/${currentBot?.id}/leads`} 
+          className={({ isActive }) => `bot-tab-link ${isActive ? 'active' : ''}`}
+        >
+          <Users size={15} />
+          <span>Lead Captures</span>
         </NavLink>
 
         <NavLink 

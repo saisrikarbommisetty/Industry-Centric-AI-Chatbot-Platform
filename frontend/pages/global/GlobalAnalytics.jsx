@@ -91,6 +91,7 @@ export const GlobalAnalytics = () => {
       ['Total Messages', ov.totalMessages],
       ['Visitor Messages', ov.userMessages],
       ['Assistant Replies', ov.assistantMessages],
+      ['Response Resolution Rate (%)', `${ov.responseResolutionRate ?? 100}%`],
       ['Total Leads Captured', ov.totalLeadsCaptured],
       ['Lead Conversion Rate (%)', `${ov.leadConversionRate}%`],
       ['Total Chatbot Projects', ov.totalProjects],
@@ -98,8 +99,33 @@ export const GlobalAnalytics = () => {
       ['Inactive Projects', ov.inactiveProjects],
       ...(ov.totalRegisteredUsers !== null ? [['Total Registered Users', ov.totalRegisteredUsers]] : []),
       [],
+      ['INDUSTRY BREAKDOWN', 'Assistants', 'Conversations', 'Messages', 'Leads', 'Conversion (%)'],
+      ...(data.industryBreakdown || []).map((ind) => [
+        ind.industry,
+        ind.projectsCount,
+        ind.conversations,
+        ind.messages,
+        ind.leads,
+        `${ind.conversionRate}%`,
+      ]),
+      [],
       ['DAILY ACTIVITY', 'Conversations', 'Messages', 'Leads Captured'],
       ...(data.dailyVolume || []).map((d) => [d.isoDate || d.date, d.total, d.messages ?? 0, d.leads]),
+      [],
+      ['CHAT REPORTS', 'Assistant', 'Industry', 'Visitor', 'User Queries', 'Bot Replies', 'First Query', 'Last Response', 'Lead Contact', 'Status', 'Last Activity'],
+      ...(data.chatReports || []).map((r) => [
+        r.sessionId,
+        r.projectName,
+        r.industryName,
+        r.visitorName,
+        r.userQueriesCount,
+        r.assistantRepliesCount,
+        r.firstQuery,
+        r.lastResponsePreview,
+        r.leadPhone || r.leadEmail || '—',
+        r.resolutionStatus,
+        r.lastActivityAt,
+      ]),
       [],
       ['MOST ACTIVE CHATBOT PROJECTS', 'Status', 'Conversations', 'Messages', 'Leads'],
       ...(data.mostActiveProjects || []).map((p) => [
@@ -304,6 +330,19 @@ export const GlobalAnalytics = () => {
             <div className="stat-card">
               <div className="flex items-center justify-between">
                 <span className="text-muted" style={{ fontSize: '0.8rem', fontWeight: 600 }}>
+                  Response Resolution
+                </span>
+                <Activity size={16} style={{ color: 'var(--accent-emerald)' }} />
+              </div>
+              <div className="stat-value">{overview.responseResolutionRate ?? 100}%</div>
+              <span className="text-muted" style={{ fontSize: '0.75rem' }}>
+                {overview.answeredResponsesCount ?? 0} answered • {overview.unansweredResponsesCount ?? 0} gaps
+              </span>
+            </div>
+
+            <div className="stat-card">
+              <div className="flex items-center justify-between">
+                <span className="text-muted" style={{ fontSize: '0.8rem', fontWeight: 600 }}>
                   Chatbot Projects
                 </span>
                 <Bot size={16} style={{ color: 'var(--primary)' }} />
@@ -446,6 +485,155 @@ export const GlobalAnalytics = () => {
                 </div>
               )}
             </div>
+          </div>
+          {/* Industry Breakdown, Top Queries & Unanswered Gaps */}
+          <div className="grid-12" style={{ gap: '1.25rem', marginTop: '1.5rem' }}>
+            <div className="card" style={{ gridColumn: 'span 4' }}>
+              <div className="card-header">
+                <div>
+                  <h3 className="card-title">Performance by Industry</h3>
+                  <p className="card-subtitle">Conversations & leads across industries</p>
+                </div>
+              </div>
+              {!data.industryBreakdown || data.industryBreakdown.length === 0 ? (
+                <div style={{ padding: '1.25rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                  No industry data recorded yet.
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  {data.industryBreakdown.map((ind) => (
+                    <div
+                      key={ind.industry}
+                      style={{ padding: '0.75rem', background: 'var(--bg-app)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-subtle)' }}
+                    >
+                      <div className="flex items-center justify-between" style={{ marginBottom: '0.2rem' }}>
+                        <span style={{ fontWeight: 700, fontSize: '0.84rem' }}>{ind.industry}</span>
+                        <span className="badge badge-primary" style={{ fontSize: '0.68rem' }}>{ind.conversionRate}% conv</span>
+                      </div>
+                      <div className="text-muted" style={{ fontSize: '0.75rem' }}>
+                        {ind.projectsCount} bots • {ind.conversations} chats • {ind.leads} leads
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="card" style={{ gridColumn: 'span 4' }}>
+              <div className="card-header">
+                <div>
+                  <h3 className="card-title">Top User Queries</h3>
+                  <p className="card-subtitle">Most frequent questions across all bots</p>
+                </div>
+              </div>
+              {!data.frequentQuestions || data.frequentQuestions.length === 0 ? (
+                <div style={{ padding: '1.25rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                  No recurring user queries in this range.
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  {data.frequentQuestions.slice(0, 5).map((fq, idx) => (
+                    <div
+                      key={idx}
+                      style={{ padding: '0.65rem 0.8rem', background: 'var(--bg-app)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}
+                    >
+                      <span style={{ fontSize: '0.8rem', lineHeight: 1.35 }}>{fq.question}</span>
+                      <span className="badge badge-neutral" style={{ flexShrink: 0, fontSize: '0.68rem' }}>{fq.count}×</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="card" style={{ gridColumn: 'span 4' }}>
+              <div className="card-header">
+                <div>
+                  <h3 className="card-title">Knowledge Gaps</h3>
+                  <p className="card-subtitle">Queries missing from website records</p>
+                </div>
+              </div>
+              {!data.unansweredQueries || data.unansweredQueries.length === 0 ? (
+                <div style={{ padding: '1.25rem', textAlign: 'center', color: 'var(--accent-emerald)', fontSize: '0.85rem' }}>
+                  No unanswered queries in this period.
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  {data.unansweredQueries.slice(0, 5).map((uq, idx) => (
+                    <div
+                      key={idx}
+                      style={{ padding: '0.65rem 0.8rem', background: 'var(--bg-app)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}
+                    >
+                      <span style={{ fontSize: '0.8rem', lineHeight: 1.35 }}>{uq.question}</span>
+                      <span className="badge badge-warning" style={{ flexShrink: 0, fontSize: '0.68rem' }}>{uq.count}×</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Detailed Chat Reports Table */}
+          <div className="card" style={{ marginTop: '1.5rem', padding: 0, overflow: 'hidden' }}>
+            <div className="card-header" style={{ padding: '1.15rem 1.25rem', borderBottom: '1px solid var(--border-subtle)' }}>
+              <div>
+                <h3 className="card-title">Chat Reports & Session Analysis</h3>
+                <p className="card-subtitle">Per-chat breakdown of user queries, chatbot responses, and lead outcomes</p>
+              </div>
+            </div>
+            {!data.chatReports || data.chatReports.length === 0 ? (
+              <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                No chat sessions recorded in this date range.
+              </div>
+            ) : (
+              <div style={{ overflowX: 'auto' }}>
+                <table className="data-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
+                  <thead>
+                    <tr>
+                      <th>Visitor</th>
+                      <th>Assistant & Industry</th>
+                      <th>Queries / Replies</th>
+                      <th>Initial User Query</th>
+                      <th>Latest Bot Response</th>
+                      <th>Lead Info</th>
+                      <th>Outcome</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.chatReports.map((rep) => (
+                      <tr
+                        key={rep.sessionId}
+                        style={{ cursor: 'pointer' }}
+                        onClick={() => navigate(`/bots/${rep.projectId}/conversations`)}
+                      >
+                        <td style={{ fontWeight: 600, fontSize: '0.82rem' }}>{rep.visitorName}</td>
+                        <td>
+                          <div style={{ fontSize: '0.82rem', fontWeight: 600 }}>{rep.projectName}</div>
+                          <div className="text-muted" style={{ fontSize: '0.72rem' }}>{rep.industryName}</div>
+                        </td>
+                        <td style={{ fontSize: '0.8rem' }}>{rep.userQueriesCount} / {rep.assistantRepliesCount}</td>
+                        <td style={{ maxWidth: '200px', fontSize: '0.8rem' }} className="truncate" title={rep.firstQuery}>{rep.firstQuery}</td>
+                        <td style={{ maxWidth: '220px', fontSize: '0.8rem' }} className="truncate" title={rep.lastResponsePreview}>{rep.lastResponsePreview}</td>
+                        <td style={{ fontSize: '0.78rem' }}>{rep.leadPhone || rep.leadEmail || '—'}</td>
+                        <td>
+                          <span
+                            className={`badge ${
+                              rep.resolutionStatus === 'Lead Captured'
+                                ? 'badge-success'
+                                : rep.resolutionStatus === 'Needs Info'
+                                ? 'badge-warning'
+                                : 'badge-neutral'
+                            }`}
+                            style={{ fontSize: '0.68rem' }}
+                          >
+                            {rep.resolutionStatus}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </>
       )}

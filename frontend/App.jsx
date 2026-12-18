@@ -19,6 +19,7 @@ const BotCreatedSuccess = lazyNamed(() => import('./pages/wizard/BotCreatedSucce
 
 const BotOverview = lazyNamed(() => import('./pages/bot/BotOverview'), 'BotOverview');
 const BotChatHistory = lazyNamed(() => import('./pages/bot/BotChatHistory'), 'BotChatHistory');
+const BotLeads = lazyNamed(() => import('./pages/bot/BotLeads'), 'BotLeads');
 const BotAnalytics = lazyNamed(() => import('./pages/bot/BotAnalytics'), 'BotAnalytics');
 const BotKnowledge = lazyNamed(() => import('./pages/bot/BotKnowledge'), 'BotKnowledge');
 const BotShare = lazyNamed(() => import('./pages/bot/BotShare'), 'BotShare');
@@ -29,7 +30,7 @@ const GlobalAnalytics = lazyNamed(() => import('./pages/global/GlobalAnalytics')
 const PricingPage = lazyNamed(() => import('./pages/global/PricingPage'), 'PricingPage');
 const AccountPage = lazyNamed(() => import('./pages/global/AccountPage'), 'AccountPage');
 const HelpDocsPage = lazyNamed(() => import('./pages/global/HelpDocsPage'), 'HelpDocsPage');
-const VisitRequestsPage = lazyNamed(() => import('./pages/visits/VisitRequestsPage'), 'VisitRequestsPage');
+const LeadCapturesPage = lazyNamed(() => import('./pages/leads/LeadCapturesPage'), 'LeadCapturesPage');
 const PublicChatPreview = lazyNamed(() => import('./pages/chat/PublicChatPreview'), 'PublicChatPreview');
 
 const RouteFallback = () => (
@@ -71,6 +72,7 @@ export const App = () => {
         <Route path="/bots/:botId" element={<Navigate to="overview" replace />} />
         <Route path="/bots/:botId/overview" element={<BotOverview />} />
         <Route path="/bots/:botId/conversations" element={<BotChatHistory />} />
+        <Route path="/bots/:botId/leads" element={<BotLeads />} />
         <Route path="/bots/:botId/chat-history" element={<Navigate to="../conversations" replace />} />
         <Route path="/bots/:botId/analytics" element={<BotAnalytics />} />
         <Route path="/bots/:botId/knowledge" element={<BotKnowledge />} />
@@ -79,7 +81,8 @@ export const App = () => {
 
         {/* Global Platform Pages */}
         <Route path="/global-history" element={<GlobalHistory />} />
-        <Route path="/visit-requests" element={<VisitRequestsPage />} />
+        <Route path="/lead-captures" element={<LeadCapturesPage />} />
+        <Route path="/visit-requests" element={<Navigate to="/lead-captures" replace />} />
         <Route path="/global-analytics" element={<GlobalAnalytics />} />
         <Route path="/pricing" element={<PricingPage />} />
         <Route path="/account" element={<AccountPage />} />

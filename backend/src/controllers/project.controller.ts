@@ -43,14 +43,7 @@ export class ProjectController {
       });
       const initialSources = req.body.initialSources || [];
 
-      // 1. Always ensure foundational knowledge exists for this project immediately
-      try {
-        await knowledgeController.ensureFoundationalKnowledge(project);
-      } catch (err: any) {
-        logger.warn(`Could not seed foundational knowledge: ${err.message}`);
-      }
-
-      // 2. If initialSources are supplied, process and index them into knowledge repository
+      // 1. If initialSources are supplied, process and index them into knowledge repository
       if (Array.isArray(initialSources) && initialSources.length > 0) {
         for (const src of initialSources) {
           knowledgeController.processSingleSourceData(project.id, src).catch((err: any) => {
@@ -59,7 +52,7 @@ export class ProjectController {
         }
       }
 
-      // 3. If websiteUrl is supplied, automatically trigger website crawling & knowledge indexing for this bot
+      // 2. If websiteUrl is supplied, automatically trigger website crawling & knowledge indexing for this bot
       if (project.websiteUrl) {
         knowledgeController.runIngestionPipeline(project.id, project.websiteUrl, 20).catch((err) => {
           logger.warn(`Background crawl/ingestion failed for project ${project.id}: ${err.message}`);

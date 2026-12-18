@@ -41,8 +41,8 @@ export class LeadRepository {
       try {
         let existing = data.sessionId
           ? await prisma.lead.findFirst({
-              where: { sessionId: data.sessionId, projectId: data.projectId },
-            })
+            where: { sessionId: data.sessionId, projectId: data.projectId },
+          })
           : null;
 
         if (existing) {
@@ -172,6 +172,34 @@ export class LeadRepository {
     }
 
     return memoryLeads.get(projectId) || [];
+  }
+
+  async getLeadsByProjectIds(projectIds: string[]): Promise<any[]> {
+    if (!projectIds || projectIds.length === 0) return [];
+    if (isDatabaseConnected) {
+      try {
+        return await prisma.lead.findMany({
+          where: { projectId: { in: projectIds } },
+          include: {
+            project: {
+              select: {
+                id: true,
+                name: true,
+                industry: true,
+                industryName: true,
+              },
+            },
+          },
+          orderBy: { createdAt: 'desc' },
+        });
+      } catch (err: any) {
+        logger.warn(`getLeadsByProjectIds DB error: ${err.message}.`);
+      }
+    }
+
+    return projectIds
+      .flatMap((pid) => memoryLeads.get(pid) || [])
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }
 }
 

@@ -4,7 +4,7 @@ import {
   LayoutDashboard, 
   Bot, 
   MessageSquare, 
-  Calendar,
+  Users,
   BarChart3, 
   CreditCard, 
   Settings, 
@@ -77,9 +77,9 @@ export const Sidebar = ({ mobileOpen, setMobileOpen }) => {
             <MessageSquare size={18} />
             <span>Conversations</span>
           </NavLink>
-          <NavLink to="/visit-requests" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`} onClick={handleNavClick}>
-            <Calendar size={18} />
-            <span>Visit Requests</span>
+          <NavLink to="/lead-captures" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`} onClick={handleNavClick}>
+            <Users size={18} />
+            <span>Lead Captures</span>
           </NavLink>
           <NavLink to="/global-analytics" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`} onClick={handleNavClick}>
             <BarChart3 size={18} />

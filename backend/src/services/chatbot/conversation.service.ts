@@ -280,11 +280,11 @@ export class ConversationService {
 
     // Authoritative Official Contact Information Check (Feature 3)
     const isEmailQuestion = /(?:what\s+(?:is|are)|what's|give\s+me|share|know|tell\s+me).*(?:email|mail|e-mail)/i.test(userText) ||
-                           /^(?:prycoons?\s+)?(?:email|mail|e-mail)(?:\s+address|\s+id)?\??$/i.test(userText) ||
-                           /(?:prycoons?|official)\s+(?:email|mail)/i.test(userText);
+      /^(?:prycoons?\s+)?(?:email|mail|e-mail)(?:\s+address|\s+id)?\??$/i.test(userText) ||
+      /(?:prycoons?|official)\s+(?:email|mail)/i.test(userText);
     const isPhoneQuestion = /(?:what\s+(?:is|are)|what's|give\s+me|share|know|tell\s+me).*(?:phone|number|mobile|contact\s+number|calling|call)/i.test(userText) ||
-                           /^(?:official\s+)?(?:phone|mobile|contact)(?:\s+number)?\??$/i.test(userText) ||
-                           /(?:prycoons?|official)\s+(?:phone|mobile|contact\s+number)/i.test(userText);
+      /^(?:official\s+)?(?:phone|mobile|contact)(?:\s+number)?\??$/i.test(userText) ||
+      /(?:prycoons?|official)\s+(?:phone|mobile|contact\s+number)/i.test(userText);
     const isGeneralContactQuestion = /(?:how\s+(?:can|do)\s+i\s+contact|contact\s+prycoons|reach\s+prycoons|connect\s+with\s+prycoons|speak\s+to\s+someone|speak\s+with\s+(?:an?\s+)?advisor|talk\s+to\s+(?:an?\s+)?advisor|contact\s+details|contact\s+info)/i.test(userText);
 
     if ((isEmailQuestion || isPhoneQuestion || isGeneralContactQuestion) && isPrycoons) {
@@ -1022,10 +1022,12 @@ Answer this question authoritatively, warmly, and concisely (under 95 words).
         metadata.lastViewedProperty = referencedCard;
         quickReplies = ['Show amenities', 'Download brochure 📥', 'Schedule site visit 📅'];
       } else if (referencedCard && attributeReq === 'amenities') {
-        const amList = referencedCard.amenities && referencedCard.amenities.length > 0
-          ? referencedCard.amenities.join(', ')
-          : 'Landscaped Garden, Gymnasium, Clubhouse, 24/7 Security, Children Play Area';
-        responseText = `**${referencedCard.title}** offers premium lifestyle amenities including: **${amList}**.\n\nWould you like to schedule a private tour or download the brochure?`;
+        if (referencedCard.amenities && referencedCard.amenities.length > 0) {
+          const amList = referencedCard.amenities.join(', ');
+          responseText = `**${referencedCard.title}** offers the following amenities listed in our website records: **${amList}**.\n\nWould you like to schedule a private tour or download the brochure?`;
+        } else {
+          responseText = `Specific amenity details for **${referencedCard.title}** are not listed in the retrieved website records. Would you like to check other details or speak with our team?`;
+        }
         propertyCard = referencedCard;
         propertyCards = [referencedCard];
         metadata.lastViewedProperty = referencedCard;
@@ -1356,6 +1358,246 @@ Please respond to the user warmly, helpfully, and concisely (under 50 words). Pr
     return userText;
   }
 
+  private getIndustryLeadConfig(industry: string): {
+    detailPrompt: string;
+    followUpNoun: string;
+    teamLabel: string;
+  } {
+    const ind = (industry || 'general').toLowerCase();
+    if (ind.includes('health')) {
+      return {
+        detailPrompt: 'Which department, doctor, or health concern are you inquiring about?',
+        followUpNoun: 'appointment or care inquiry',
+        teamLabel: 'clinic care desk',
+      };
+    }
+    if (ind.includes('edu')) {
+      return {
+        detailPrompt: 'Which course, program, or admission intake are you interested in?',
+        followUpNoun: 'admissions inquiry',
+        teamLabel: 'admissions team',
+      };
+    }
+    if (ind.includes('ecom') || ind.includes('retail')) {
+      return {
+        detailPrompt: 'Which product or order are you looking for help with?',
+        followUpNoun: 'product or order inquiry',
+        teamLabel: 'support team',
+      };
+    }
+    if (ind.includes('hosp')) {
+      return {
+        detailPrompt: 'What check-in dates or room preferences do you have in mind?',
+        followUpNoun: 'booking inquiry',
+        teamLabel: 'reservations team',
+      };
+    }
+    if (ind.includes('market')) {
+      return {
+        detailPrompt: 'What service, campaign goal, or timeline are you planning for?',
+        followUpNoun: 'project inquiry',
+        teamLabel: 'strategy team',
+      };
+    }
+    if (ind.includes('legal')) {
+      return {
+        detailPrompt: 'Briefly, which legal practice area or matter do you need assistance with?',
+        followUpNoun: 'matter inquiry',
+        teamLabel: 'legal team',
+      };
+    }
+    if (ind.includes('real')) {
+      return {
+        detailPrompt: 'Which property type, location, or budget range are you considering?',
+        followUpNoun: 'property inquiry',
+        teamLabel: 'property team',
+      };
+    }
+    return {
+      detailPrompt: 'Could you share a few details about what you are looking for?',
+      followUpNoun: 'inquiry',
+      teamLabel: 'team',
+    };
+  }
+
+  /**
+   * Build 2-3 expected next-question chips grounded in retrieved website chunks,
+   * excluding anything already asked or recently shown.
+   */
+  private buildContextualNextQuestions(params: {
+    userText: string;
+    responseText: string;
+    retrievedChunks: any[];
+    recentMessages: any[];
+    industry: string;
+  }): string[] {
+    const { userText, responseText, retrievedChunks, recentMessages } = params;
+    if (!retrievedChunks || retrievedChunks.length === 0) {
+      return [];
+    }
+
+    const userLower = userText.toLowerCase();
+    const pastAsked = new Set(
+      (recentMessages || [])
+        .filter((m: any) => m.role === 'USER' && m.content)
+        .map((m: any) => String(m.content).toLowerCase().trim())
+    );
+    const pastChips = new Set(
+      (recentMessages || [])
+        .flatMap((m: any) => (Array.isArray(m.metadata?.quickReplies) ? m.metadata.quickReplies : []))
+        .map((q: string) => q.toLowerCase().trim())
+    );
+
+    const corpus = retrievedChunks.map((c) => c.content || '').join('\n').toLowerCase();
+    const candidates: string[] = [];
+
+    // 1. Extract specific entities/topics mentioned in the response or chunk titles
+    const boldEntities = [...responseText.matchAll(/\*\*([^*]{3,40})\*\*/g)]
+      .map((m) => m[1].trim())
+      .filter((e) => !/^(name|contact number|email address|skip|note)$/i.test(e) && !userLower.includes(e.toLowerCase()));
+
+    if (boldEntities.length > 0) {
+      candidates.push(`Tell me more about ${boldEntities[0]}`);
+    }
+
+    // 2. Offer follow-up questions ONLY for topics actually present in the retrieved website content
+    if (!/\b(price|pricing|cost|fee|fees|charges|tuition)\b/i.test(userLower) && /\b(price|pricing|cost|fee|fees|charges|tuition|₹|\$)\b/i.test(corpus)) {
+      candidates.push('What are the fees or pricing?');
+    }
+    if (!/\b(time|timing|hours|schedule|open|days)\b/i.test(userLower) && /\b(am|pm|hours|timing|schedule|monday|saturday|daily)\b/i.test(corpus)) {
+      candidates.push('What are the timings and schedule?');
+    }
+    if (!/\b(eligib|require|qualif|criteria|document|prerequisite)\b/i.test(userLower) && /\b(eligib|requirement|qualif|criteria|documents needed|prerequisite)\b/i.test(corpus)) {
+      candidates.push('What are the requirements or eligibility?');
+    }
+    if (!/\b(contact|email|phone|call|address|location|where)\b/i.test(userLower) && /\b(@|phone|call|\+\d{2}|address|located)\b/i.test(corpus)) {
+      candidates.push('How can I contact or reach you?');
+    }
+    if (!/\b(apply|book|register|enroll|order|start|process)\b/i.test(userLower) && /\b(apply|book|register|enroll|order|steps|process)\b/i.test(corpus)) {
+      candidates.push('How do I apply or get started?');
+    }
+
+    // Deduplicate against current query, past user messages, and previously shown chips
+    const unique: string[] = [];
+    for (const q of candidates) {
+      const ql = q.toLowerCase().trim();
+      if (ql === userLower.trim()) continue;
+      if (pastAsked.has(ql) || pastChips.has(ql)) continue;
+      if (!unique.some((u) => u.toLowerCase() === ql)) {
+        unique.push(q);
+      }
+      if (unique.length >= 2) break;
+    }
+
+    return unique;
+  }
+
+  private getNextMissingLeadField(
+    metadata: ChatSessionMetadata,
+    configuredFields?: string[]
+  ): 'name' | 'phone' | 'email' | 'details' | null {
+    const fields = Array.isArray(configuredFields) && configuredFields.length > 0
+      ? configuredFields.map((f) => String(f).toLowerCase())
+      : ['name', 'phone', 'email'];
+
+    if (fields.includes('name') && !metadata.userName && !metadata.lead.name) return 'name';
+    if (fields.includes('phone') && !metadata.lead.phone) return 'phone';
+    if (fields.includes('email') && !metadata.lead.email) return 'email';
+    if (!metadata.lead.details && !metadata.discovery.inquiryTopic) return 'details';
+    return null;
+  }
+
+  private buildLeadFieldQuestion(
+    field: 'name' | 'phone' | 'email' | 'details',
+    industry: string,
+    userName?: string
+  ): string {
+    const cfg = this.getIndustryLeadConfig(industry);
+    const namePrefix = userName ? `${userName}, ` : '';
+    switch (field) {
+      case 'name':
+        return `May I have your **name** so our ${cfg.teamLabel} can assist with your ${cfg.followUpNoun}? (You can skip if you prefer.)`;
+      case 'phone':
+        return `${namePrefix}could you share your **contact number** so our ${cfg.teamLabel} can follow up? (Optional — feel free to skip.)`;
+      case 'email':
+        return `${namePrefix}what **email address** should we send the details to? (Optional — feel free to skip.)`;
+      case 'details':
+        return `${namePrefix}${cfg.detailPrompt}`;
+    }
+  }
+
+  private buildTimeAwareGreeting(params: {
+    botName: string;
+    industry: string;
+    sessionId: string;
+    customWelcome?: string;
+    timeZone?: string;
+  }): string {
+    const { botName, industry, sessionId, customWelcome, timeZone } = params;
+    const timeCtx = locationService.getTimeContext({ timeZone: timeZone || 'Asia/Kolkata' });
+    const salutation = timeCtx.greeting || 'Hello';
+    const trimmedCustom = customWelcome?.trim();
+    const isGenericDefault =
+      !trimmedCustom ||
+      /^welcome to .+! how can (we|i) help you today\??$/i.test(trimmedCustom);
+
+    if (!isGenericDefault && trimmedCustom) {
+      const hasSalutation = /^(good\s+(morning|afternoon|evening)|hi|hello|hey|welcome)/i.test(trimmedCustom);
+      return hasSalutation ? trimmedCustom : `${salutation}! 👋 ${trimmedCustom}`;
+    }
+
+    const ind = (industry || 'general').toLowerCase();
+    let variants: string[];
+    if (ind.includes('health')) {
+      variants = [
+        `${salutation}! 👋 Welcome to ${botName}. How can I help you with our services, specialists, or appointments today?`,
+        `${salutation}! Thanks for reaching out to ${botName}. What medical or clinic information can I assist you with?`,
+      ];
+    } else if (ind.includes('edu')) {
+      variants = [
+        `${salutation}! 👋 Welcome to ${botName}. How can I help you with courses, admissions, or campus details today?`,
+        `${salutation}! Thanks for visiting ${botName}. Ask me anything about programs, eligibility, or fees!`,
+      ];
+    } else if (ind.includes('ecom') || ind.includes('retail')) {
+      variants = [
+        `${salutation}! 👋 Welcome to ${botName}. How can I help you with our products, pricing, or orders today?`,
+        `${salutation}! Thanks for stopping by ${botName}. Looking for a specific product or policy details?`,
+      ];
+    } else if (ind.includes('hosp')) {
+      variants = [
+        `${salutation}! 👋 Welcome to ${botName}. How can I assist you with rooms, amenities, or reservations today?`,
+        `${salutation}! Thanks for visiting ${botName}. Ask me about stays, facilities, or booking details!`,
+      ];
+    } else if (ind.includes('market')) {
+      variants = [
+        `${salutation}! 👋 Welcome to ${botName}. How can I help you explore our services or discuss your project today?`,
+        `${salutation}! Thanks for reaching out to ${botName}. What branding, design, or marketing questions can I answer?`,
+      ];
+    } else if (ind.includes('legal')) {
+      variants = [
+        `${salutation}! 👋 Welcome to ${botName}. How can I assist you with our practice areas or services today?`,
+        `${salutation}! Thanks for contacting ${botName}. What legal service or inquiry can I help you with?`,
+      ];
+    } else if (ind.includes('real')) {
+      variants = [
+        `${salutation}! 👋 Welcome to ${botName}. How can I help you explore properties, pricing, or project details today?`,
+        `${salutation}! Thanks for visiting ${botName}. What property or configuration are you looking for?`,
+      ];
+    } else {
+      variants = [
+        `${salutation}! 👋 Welcome to ${botName}. How can I assist you today?`,
+        `${salutation}! Thanks for reaching out to ${botName}. What would you like to know today?`,
+      ];
+    }
+
+    let hash = 0;
+    for (let i = 0; i < sessionId.length; i++) {
+      hash = (hash << 5) - hash + sessionId.charCodeAt(i);
+      hash |= 0;
+    }
+    return variants[Math.abs(hash) % variants.length];
+  }
+
   /**
    * Process incoming messages for general / non-real-estate industry bots
    * Strictly isolates knowledge, identity, and conversation flow to the specific bot.
@@ -1378,15 +1620,23 @@ Please respond to the user warmly, helpfully, and concisely (under 50 words). Pr
     const { projectId, sessionId, userText, textLower, project, metadata, saveUserMessagePromise, requestId, startTime } = params;
     const projectName = project?.name || 'AI Assistant';
     const industry = project?.industryName || project?.industry || 'General';
+    const industrySlug = (project?.industry || 'general').toLowerCase();
+    const leadCaptureEnabled = project?.leadCaptureEnabled !== false;
+    const leadCfg = this.getIndustryLeadConfig(industrySlug);
 
-    // 1. Check for declining responses
-    if (isDecliningResponse(userText)) {
+    // 1. Check if user is declining lead capture
+    const isSkipOrDecline =
+      isDecliningResponse(userText) ||
+      /^(skip|skip for now|no thanks|not now|pass|maybe later)$/i.test(userText.trim());
+
+    if (isSkipOrDecline) {
+      metadata.lead.declined = true;
       metadata.lead.phoneDeclined = true;
       metadata.lead.nameDeclined = true;
+      metadata.lead.awaitingField = null;
       metadata.lead.awaitingPhone = false;
       metadata.lead.awaitingName = false;
-      const declineAck = "No problem at all! Feel free to ask any questions about our products, services, or information.";
-      const quickReplies = project?.suggestedQuestions?.slice(0, 3) || [];
+      const declineAck = `No problem at all! Feel free to ask any questions about ${projectName} whenever you're ready.`;
 
       await saveUserMessagePromise;
       metadata.stepIndex += 1;
@@ -1408,8 +1658,8 @@ Please respond to the user warmly, helpfully, and concisely (under 50 words). Pr
         message: declineAck,
         context: metadata,
         sources: [],
-        suggestions: quickReplies,
-        quickReplies,
+        suggestions: [],
+        quickReplies: [],
         propertyCard: null,
         propertyCards: [],
         leadCaptureRequired: false,
@@ -1417,44 +1667,90 @@ Please respond to the user warmly, helpfully, and concisely (under 50 words). Pr
       };
     }
 
-    // 2. Extract entities: Name, Mobile, Email
-    const candidateName = extractPersonNameFromText(userText);
+    // 2. Extract entities: Name, Mobile/Phone, Email, and relevant inquiry details
+    const awaitingField = metadata.lead.awaitingField || null;
+    let newlyCapturedField = false;
+
+    const candidateName =
+      extractPersonNameFromText(userText) ||
+      (awaitingField === 'name' && isValidPersonName(userText.trim()) ? formatPersonName(userText.trim()) : null);
     if (candidateName && !metadata.userName) {
       metadata.userName = formatPersonName(candidateName);
       metadata.lead.name = metadata.userName;
+      newlyCapturedField = true;
     }
 
     const extractedMobile = extractIndianMobileFromText(userText);
-    const emailMatch = userText.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
-
-    let contactCaptured = false;
+    const intlPhoneMatch = !extractedMobile && awaitingField === 'phone'
+      ? userText.match(/(?:\+?\d[\d\s\-()]{6,16}\d)/)
+      : null;
     if (extractedMobile) {
       metadata.lead.phone = extractedMobile.normalized;
-      contactCaptured = true;
+      newlyCapturedField = true;
+    } else if (intlPhoneMatch) {
+      metadata.lead.phone = intlPhoneMatch[0].trim();
+      newlyCapturedField = true;
     }
+
+    const emailMatch = userText.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
     if (emailMatch) {
       metadata.lead.email = emailMatch[0];
-      contactCaptured = true;
+      newlyCapturedField = true;
     }
 
-    if (contactCaptured) {
-      metadata.lead.captured = true;
-      metadata.lead.awaitingPhone = false;
-      metadata.lead.awaitingName = false;
+    const isGreeting =
+      /^(hi|hello|hey|good\s+(morning|afternoon|evening)|greetings|howdy)\b/i.test(textLower) ||
+      (metadata.stepIndex === 0 && userText.length < 5);
 
+    if (awaitingField === 'details' && !isGreeting && userText.trim().length > 2) {
+      metadata.lead.details = userText.trim();
+      metadata.discovery.inquiryTopic = userText.trim();
+      newlyCapturedField = true;
+    } else if (!isGreeting && !newlyCapturedField && userText.trim().length > 8 && !metadata.discovery.inquiryTopic) {
+      metadata.discovery.inquiryTopic = userText.trim().slice(0, 160);
+    }
+
+    // Persist lead whenever any essential detail is collected
+    if (newlyCapturedField && (metadata.lead.name || metadata.lead.phone || metadata.lead.email || metadata.lead.details)) {
+      metadata.lead.captured = Boolean(metadata.lead.phone || metadata.lead.email);
       await leadRepository.upsertLead({
         projectId,
         sessionId,
         name: metadata.userName || metadata.lead.name || 'Website Visitor',
         phone: metadata.lead.phone || '',
         email: metadata.lead.email || null,
-        intent: 'general_inquiry',
-        status: 'Qualified Lead',
-        preferences: {},
+        intent: leadCfg.followUpNoun,
+        status: metadata.lead.phone || metadata.lead.email ? 'Qualified Lead' : 'Partial Lead',
+        preferences: {
+          industry: project?.industry || 'general',
+          industryName: industry,
+          details: metadata.lead.details || metadata.discovery.inquiryTopic || '',
+          inquiryTopic: metadata.discovery.inquiryTopic || '',
+        },
       });
+    }
 
-      const contactAck = `Thank you${metadata.userName ? `, ${metadata.userName}` : ''}! I've noted your contact details. Our team will reach out to assist you further. How else can I help you today?`;
-      const quickReplies = project?.suggestedQuestions?.slice(0, 3) || [];
+    // If user was directly answering an active lead-capture prompt (and not asking a separate question)
+    const looksLikeQuestion = userText.includes('?') || /\b(what|how|when|where|which|who|why|price|cost|fee|timing|hours|course|service|product|do you|can i|is there|tell me)\b/i.test(textLower);
+    if (awaitingField && newlyCapturedField && !looksLikeQuestion) {
+      metadata.lead.awaitingField = null;
+      const nextField = leadCaptureEnabled && !metadata.lead.declined
+        ? this.getNextMissingLeadField(metadata, project?.leadCaptureFields)
+        : null;
+
+      let replyMsg = '';
+      let quickReplies: string[] = [];
+
+      if (nextField) {
+        metadata.lead.awaitingField = nextField;
+        const thanksPart = metadata.userName && awaitingField === 'name'
+          ? `Nice to meet you, **${metadata.userName}**! `
+          : `Thank you! I've noted that. `;
+        replyMsg = `${thanksPart}${this.buildLeadFieldQuestion(nextField, industrySlug, metadata.userName)}`;
+        quickReplies = ['Skip for now'];
+      } else {
+        replyMsg = `Thank you${metadata.userName ? `, **${metadata.userName}**` : ''}! I've saved your details and our ${leadCfg.teamLabel} will follow up with you shortly. How else can I help you today?`;
+      }
 
       await saveUserMessagePromise;
       metadata.stepIndex += 1;
@@ -1462,7 +1758,7 @@ Please respond to the user warmly, helpfully, and concisely (under 50 words). Pr
         messageRepository.createMessage({
           sessionId,
           role: 'ASSISTANT',
-          content: contactAck,
+          content: replyMsg,
           metadata: { sources: [] },
         }),
         sessionRepository.updateSession(sessionId, {
@@ -1473,25 +1769,34 @@ Please respond to the user warmly, helpfully, and concisely (under 50 words). Pr
 
       return {
         sessionId,
-        message: contactAck,
+        message: replyMsg,
         context: metadata,
         sources: [],
         suggestions: quickReplies,
         quickReplies,
         propertyCard: null,
         propertyCards: [],
-        leadCaptureRequired: true,
-        advisorConnected: true,
+        leadCaptureRequired: false,
+        advisorConnected: Boolean(metadata.lead.captured),
       };
     }
 
-    // 3. Greetings & Intros
-    const isGreeting =
-      /^(hi|hello|hey|good\s+(morning|afternoon|evening)|greetings|howdy)\b/i.test(textLower) ||
-      (metadata.stepIndex === 0 && userText.length < 5);
+    // Clear awaitingField if user moved on to ask a new question
+    if (awaitingField && looksLikeQuestion) {
+      metadata.lead.awaitingField = null;
+    }
 
+    // 3. Greetings & Intros
     if (isGreeting && metadata.stepIndex === 0) {
-      const welcome = project?.welcomeMessage || metadata.welcomeMessage || `Hello! Welcome to ${projectName}. How can I assist you today?`;
+      const welcome =
+        metadata.welcomeMessage ||
+        this.buildTimeAwareGreeting({
+          botName: projectName,
+          industry: industrySlug,
+          sessionId,
+          customWelcome: project?.welcomeMessage,
+          timeZone: params.clientContext?.timeZone,
+        });
       metadata.welcomeMessage = welcome;
       const quickReplies = project?.suggestedQuestions?.slice(0, 3) || [];
 
@@ -1534,7 +1839,7 @@ Please respond to the user warmly, helpfully, and concisely (under 50 words). Pr
     const retrievalQuery = this.resolveContextualQuery(userText, recentDbMessages);
 
     // 5. Retrieve Bot-Scoped Knowledge Chunks strictly for projectId
-    let retrievedChunks = await retrievalService.hybridRetrieve(
+    const retrievedChunks = await retrievalService.hybridRetrieve(
       projectId,
       retrievalQuery,
       params.clientContext,
@@ -1545,24 +1850,6 @@ Please respond to the user warmly, helpfully, and concisely (under 50 words). Pr
         websiteUrl: project?.websiteUrl,
       }
     );
-
-    // If hybrid retrieval found no chunks matching this specific query,
-    // fetch the bot's stored knowledge chunks so general queries are still grounded in website knowledge!
-    if (!retrievedChunks || retrievedChunks.length === 0) {
-      const allChunks = await knowledgeRepository.getAllChunks(projectId);
-      if (allChunks && allChunks.length > 0) {
-        retrievedChunks = allChunks.slice(0, 5).map((c: any) => ({
-          id: c.id,
-          chunkId: c.id,
-          content: c.content,
-          sourceTitle: c.sourceTitle || c.metadata?.title || 'Knowledge Base',
-          sourceUrl: c.sourceUrl || c.metadata?.url || project?.websiteUrl || '',
-          score: 0.85,
-          metadata: c.metadata,
-          projectId: c.projectId || projectId,
-        }));
-      }
-    }
     const formattedContext = retrievalService.formatContextForPrompt(retrievedChunks, 6, { industry, botName: projectName });
 
     // 6. Build dynamic system prompt
@@ -1599,8 +1886,34 @@ Please respond to the user warmly, helpfully, and concisely (under 50 words). Pr
       params.onToken
     );
 
-    const responseText = aiResult.text.replace(/\*{3,}/g, '**').trim();
-    const quickReplies = project?.suggestedQuestions?.slice(0, 3) || (isRealEstateBrand ? ['Explore properties 🏡', 'Pricing & Details 💰', 'Contact team 📞'] : []);
+    let responseText = aiResult.text.replace(/\*{3,}/g, '**').trim();
+    const quickReplies: string[] = this.buildContextualNextQuestions({
+      userText,
+      responseText,
+      retrievedChunks,
+      recentMessages: recentDbMessages,
+      industry: industrySlug,
+    });
+
+    // 7b. Natural, industry-aware lead capture prompt (never nagging, respects user decline)
+    const hasInquirySignal = /\b(price|pricing|cost|fee|fees|book|booking|appointment|doctor|admission|enroll|apply|course|program|quote|demo|order|buy|product|service|contact|callback|call|schedule|availability|help)\b/i.test(textLower);
+    const shouldOfferLeadCapture =
+      leadCaptureEnabled &&
+      !metadata.lead.declined &&
+      !metadata.lead.awaitingField &&
+      (metadata.lead.offerCount || 0) < 2 &&
+      (hasInquirySignal || metadata.stepIndex >= 1);
+
+    if (shouldOfferLeadCapture) {
+      const nextField = this.getNextMissingLeadField(metadata, project?.leadCaptureFields);
+      if (nextField) {
+        metadata.lead.awaitingField = nextField;
+        metadata.lead.offerCount = (metadata.lead.offerCount || 0) + 1;
+        const leadQuestion = this.buildLeadFieldQuestion(nextField, industrySlug, metadata.userName);
+        responseText = `${responseText}\n\n${leadQuestion}`;
+        quickReplies.push('Skip for now');
+      }
+    }
 
     // Extract property cards from this bot's own retrieved chunks if it is a real-estate brand
     let propertyCard: PropertyCardData | null = null;
@@ -1633,6 +1946,7 @@ Please respond to the user warmly, helpfully, and concisely (under 50 words). Pr
           sources,
           propertyCard,
           propertyCards,
+          quickReplies,
         },
       }),
       sessionRepository.updateSession(sessionId, {
@@ -1822,13 +2136,7 @@ Please respond to the user warmly, helpfully, and concisely (under 50 words). Pr
       15
     );
 
-    let activeChunks = retrievedChunks;
-    if (!activeChunks || activeChunks.length === 0) {
-      const existingChunks = await knowledgeRepository.getAllChunks(projectId);
-      if (existingChunks.length > 0) {
-        activeChunks = existingChunks.slice(0, 5);
-      }
-    }
+    const activeChunks = retrievedChunks || [];
 
     const formattedContext = retrievalService.formatContextForPrompt(activeChunks);
 

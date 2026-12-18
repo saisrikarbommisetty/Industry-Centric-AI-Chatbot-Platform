@@ -198,6 +198,7 @@ export const api = {
   },
 
   leads: {
+    getAllLeads: () => request('/api/leads'),
     createLead: (leadData) =>
       request('/api/leads', {
         method: 'POST',

@@ -98,6 +98,7 @@ export const BotAnalytics = () => {
       ['Visitor Messages', ov.userMessages],
       ['Assistant Replies', ov.assistantMessages],
       ['Avg Messages / Conversation', ov.avgMessagesPerConversation],
+      ['Response Resolution Rate (%)', `${ov.responseResolutionRate ?? 100}%`],
       ['Leads Generated', ov.totalLeadsCaptured],
       ['Lead Conversion Rate (%)', `${ov.leadConversionRate}%`],
       [],
@@ -106,6 +107,22 @@ export const BotAnalytics = () => {
       [],
       ['FREQUENTLY ASKED QUESTIONS', 'Ask Count'],
       ...(data.frequentQuestions || []).map((fq) => [fq.question, fq.count]),
+      [],
+      ['UNANSWERED / KNOWLEDGE GAP QUERIES', 'Count'],
+      ...(data.unansweredQueries || []).map((uq) => [uq.question, uq.count]),
+      [],
+      ['CHAT REPORTS', 'Visitor', 'Queries', 'Replies', 'First Query', 'Last Response', 'Lead Contact', 'Status', 'Last Activity'],
+      ...(data.chatReports || []).map((r) => [
+        r.sessionId,
+        r.visitorName,
+        r.userQueriesCount,
+        r.assistantRepliesCount,
+        r.firstQuery,
+        r.lastResponsePreview,
+        r.leadPhone || r.leadEmail || '—',
+        r.resolutionStatus,
+        r.lastActivityAt,
+      ]),
     ];
 
     downloadCsv(`${botId}-analytics-${timeframe}-${new Date().toISOString().slice(0, 10)}.csv`, rows);
@@ -301,7 +318,7 @@ export const BotAnalytics = () => {
                 </div>
                 <div className="stat-value">{overview.totalLeadsCaptured}</div>
                 <span className="text-muted" style={{ fontSize: '0.75rem' }}>
-                  {overview.leadConversionRate}% session-to-lead rate
+                  {overview.leadConversionRate}% rate • {overview.responseResolutionRate ?? 100}% resolved
                 </span>
               </div>
             </div>
@@ -437,6 +454,90 @@ export const BotAnalytics = () => {
                   </div>
                 )}
               </div>
+            </div>
+            {/* Knowledge Gaps & Detailed Chat Reports */}
+            <div className="card" style={{ marginTop: '1.5rem' }}>
+              <div className="card-header">
+                <div>
+                  <h3 className="card-title">Knowledge Gaps (Unanswered Queries)</h3>
+                  <p className="card-subtitle">Questions visitors asked that were not found in this assistant's website/documents</p>
+                </div>
+              </div>
+              {!data.unansweredQueries || data.unansweredQueries.length === 0 ? (
+                <div style={{ padding: '1.25rem', textAlign: 'center', color: 'var(--accent-emerald)', fontSize: '0.85rem' }}>
+                  No unanswered queries recorded in this date range.
+                </div>
+              ) : (
+                <div className="grid-2" style={{ gap: '0.75rem' }}>
+                  {data.unansweredQueries.map((uq, idx) => (
+                    <div
+                      key={idx}
+                      style={{ padding: '0.75rem 1rem', background: 'var(--bg-app)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}
+                    >
+                      <span style={{ fontSize: '0.84rem' }}>{uq.question}</span>
+                      <span className="badge badge-warning" style={{ flexShrink: 0, fontSize: '0.7rem' }}>{uq.count}×</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="card" style={{ marginTop: '1.5rem', padding: 0, overflow: 'hidden' }}>
+              <div className="card-header" style={{ padding: '1.15rem 1.25rem', borderBottom: '1px solid var(--border-subtle)' }}>
+                <div>
+                  <h3 className="card-title">Chat Reports & Session Analysis</h3>
+                  <p className="card-subtitle">Detailed per-chat breakdown of queries, bot responses, and lead capture status</p>
+                </div>
+              </div>
+              {!data.chatReports || data.chatReports.length === 0 ? (
+                <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                  No chat sessions recorded in this date range.
+                </div>
+              ) : (
+                <div style={{ overflowX: 'auto' }}>
+                  <table className="data-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
+                    <thead>
+                      <tr>
+                        <th>Visitor</th>
+                        <th>Queries / Replies</th>
+                        <th>Initial User Query</th>
+                        <th>Latest Bot Response</th>
+                        <th>Lead Contact</th>
+                        <th>Outcome</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.chatReports.map((rep) => (
+                        <tr
+                          key={rep.sessionId}
+                          style={{ cursor: 'pointer' }}
+                          onClick={() => navigate(`/bots/${botId}/conversations`)}
+                        >
+                          <td style={{ fontWeight: 600, fontSize: '0.82rem' }}>{rep.visitorName}</td>
+                          <td style={{ fontSize: '0.8rem' }}>{rep.userQueriesCount} / {rep.assistantRepliesCount}</td>
+                          <td style={{ maxWidth: '210px', fontSize: '0.8rem' }} className="truncate" title={rep.firstQuery}>{rep.firstQuery}</td>
+                          <td style={{ maxWidth: '240px', fontSize: '0.8rem' }} className="truncate" title={rep.lastResponsePreview}>{rep.lastResponsePreview}</td>
+                          <td style={{ fontSize: '0.78rem' }}>{rep.leadPhone || rep.leadEmail || '—'}</td>
+                          <td>
+                            <span
+                              className={`badge ${
+                                rep.resolutionStatus === 'Lead Captured'
+                                  ? 'badge-success'
+                                  : rep.resolutionStatus === 'Needs Info'
+                                  ? 'badge-warning'
+                                  : 'badge-neutral'
+                              }`}
+                              style={{ fontSize: '0.68rem' }}
+                            >
+                              {rep.resolutionStatus}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           </>
         )}

@@ -110,6 +110,201 @@ function buildDateKeys(
   return keys;
 }
 
+const TRIVIAL_MESSAGES = new Set([
+  'hi', 'hello', 'hey', 'hii', 'ok', 'okay', 'yes', 'no', 'sure', 'thanks', 'thank you', 'bye',
+  'good morning', 'good afternoon', 'good evening', 'skip', 'skip for now', 'no thanks', 'not now',
+]);
+
+const UNAVAILABLE_RESPONSE_REGEX = /couldn't find|not confirmed|not available|do not have|don't have|unable to reach/i;
+
+function analyzeChatReportData(params: {
+  sessions: Array<{
+    id: string;
+    projectId: string;
+    userName?: string | null;
+    intent?: string | null;
+    startedAt: Date;
+    lastActivityAt: Date;
+  }>;
+  messages: Array<{
+    id: string;
+    sessionId: string;
+    role: string;
+    content: string;
+    createdAt: Date;
+    projectId?: string;
+  }>;
+  leads: Array<{
+    id: string;
+    projectId: string;
+    sessionId?: string | null;
+    name?: string | null;
+    phone?: string | null;
+    email?: string | null;
+  }>;
+  projectMap: Map<string, { id: string; name: string; industryName?: string | null }>;
+}) {
+  const { sessions, messages, leads, projectMap } = params;
+
+  // Group messages by sessionId in chronological order
+  const msgsBySession = new Map<string, typeof messages>();
+  for (const m of messages) {
+    const arr = msgsBySession.get(m.sessionId) || [];
+    arr.push(m);
+    msgsBySession.set(m.sessionId, arr);
+  }
+  for (const arr of msgsBySession.values()) {
+    arr.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  }
+
+  // Group leads by sessionId
+  const leadBySession = new Map<string, (typeof leads)[number]>();
+  for (const l of leads) {
+    if (l.sessionId && !leadBySession.has(l.sessionId)) {
+      leadBySession.set(l.sessionId, l);
+    }
+  }
+
+  const questionFreqMap = new Map<string, { question: string; count: number; lastAskedAt: Date }>();
+  const unansweredFreqMap = new Map<string, { question: string; count: number; lastAskedAt: Date }>();
+
+  let answeredResponsesCount = 0;
+  let unansweredResponsesCount = 0;
+
+  for (const m of messages) {
+    if (m.role === 'USER') {
+      const raw = (m.content || '').trim();
+      if (!raw || raw.length < 4 || raw.startsWith('LOCATION_SHARED:')) continue;
+      const norm = raw.toLowerCase().replace(/[?!.]+$/g, '').replace(/\s+/g, ' ').trim();
+      if (!norm || TRIVIAL_MESSAGES.has(norm)) continue;
+      const existing = questionFreqMap.get(norm);
+      if (existing) {
+        existing.count += 1;
+        if (m.createdAt > existing.lastAskedAt) {
+          existing.lastAskedAt = m.createdAt;
+          existing.question = raw;
+        }
+      } else {
+        questionFreqMap.set(norm, { question: raw, count: 1, lastAskedAt: m.createdAt });
+      }
+    } else if (m.role === 'ASSISTANT') {
+      if (UNAVAILABLE_RESPONSE_REGEX.test(m.content || '')) {
+        unansweredResponsesCount += 1;
+      } else {
+        answeredResponsesCount += 1;
+      }
+    }
+  }
+
+  const totalAssistantEvaluated = answeredResponsesCount + unansweredResponsesCount;
+  const responseResolutionRate =
+    totalAssistantEvaluated > 0
+      ? Number(((answeredResponsesCount / totalAssistantEvaluated) * 100).toFixed(1))
+      : 100;
+
+  // Build session-level chat reports & capture unanswered queries from session pairs
+  const chatReports = [...sessions]
+    .sort((a, b) => (b.lastActivityAt?.getTime() || b.startedAt.getTime()) - (a.lastActivityAt?.getTime() || a.startedAt.getTime()))
+    .map((s) => {
+      const sMsgs = msgsBySession.get(s.id) || [];
+      const userMsgs = sMsgs.filter((m) => m.role === 'USER');
+      const assistantMsgs = sMsgs.filter((m) => m.role === 'ASSISTANT');
+
+      let sessionHasGap = false;
+      for (let i = 0; i < sMsgs.length; i++) {
+        if (sMsgs[i].role === 'ASSISTANT' && UNAVAILABLE_RESPONSE_REGEX.test(sMsgs[i].content || '')) {
+          sessionHasGap = true;
+          // Find preceding user query
+          for (let j = i - 1; j >= 0; j--) {
+            if (sMsgs[j].role === 'USER') {
+              const rawQ = (sMsgs[j].content || '').trim();
+              const normQ = rawQ.toLowerCase().replace(/[?!.]+$/g, '').replace(/\s+/g, ' ').trim();
+              if (rawQ.length >= 4 && !TRIVIAL_MESSAGES.has(normQ)) {
+                const ex = unansweredFreqMap.get(normQ);
+                if (ex) {
+                  ex.count += 1;
+                  if (sMsgs[j].createdAt > ex.lastAskedAt) {
+                    ex.lastAskedAt = sMsgs[j].createdAt;
+                    ex.question = rawQ;
+                  }
+                } else {
+                  unansweredFreqMap.set(normQ, { question: rawQ, count: 1, lastAskedAt: sMsgs[j].createdAt });
+                }
+              }
+              break;
+            }
+          }
+        }
+      }
+
+      const proj = projectMap.get(s.projectId);
+      const lead = leadBySession.get(s.id);
+      const leadCaptured = Boolean(lead && (lead.phone || lead.email));
+      const firstQuery = userMsgs.find((m) => !TRIVIAL_MESSAGES.has((m.content || '').trim().toLowerCase()))?.content || userMsgs[0]?.content || '—';
+      const lastResponsePreview = assistantMsgs[assistantMsgs.length - 1]?.content || '—';
+
+      let resolutionStatus: 'Lead Captured' | 'Needs Info' | 'Answered' = 'Answered';
+      if (leadCaptured) resolutionStatus = 'Lead Captured';
+      else if (sessionHasGap) resolutionStatus = 'Needs Info';
+
+      return {
+        sessionId: s.id,
+        projectId: s.projectId,
+        projectName: proj?.name || 'Assistant',
+        industryName: proj?.industryName || 'General',
+        visitorName: lead?.name || s.userName || 'Website Visitor',
+        userQueriesCount: userMsgs.length,
+        assistantRepliesCount: assistantMsgs.length,
+        firstQuery,
+        lastResponsePreview,
+        leadCaptured,
+        leadPhone: lead?.phone || null,
+        leadEmail: lead?.email || null,
+        resolutionStatus,
+        startedAt: s.startedAt.toISOString(),
+        lastActivityAt: (s.lastActivityAt || s.startedAt).toISOString(),
+      };
+    });
+
+  const frequentQuestions = Array.from(questionFreqMap.values())
+    .sort((a, b) => b.count - a.count || b.lastAskedAt.getTime() - a.lastAskedAt.getTime())
+    .slice(0, 8)
+    .map((item) => ({
+      question: item.question,
+      count: item.count,
+      lastAskedAt: item.lastAskedAt.toISOString(),
+    }));
+
+  const unansweredQueries = Array.from(unansweredFreqMap.values())
+    .sort((a, b) => b.count - a.count || b.lastAskedAt.getTime() - a.lastAskedAt.getTime())
+    .slice(0, 8)
+    .map((item) => ({
+      question: item.question,
+      count: item.count,
+      lastAskedAt: item.lastAskedAt.toISOString(),
+    }));
+
+  const qualifiedLeads = leads.filter((l) => Boolean(l.phone || l.email)).length;
+  const withPhoneCount = leads.filter((l) => Boolean(l.phone)).length;
+  const withEmailCount = leads.filter((l) => Boolean(l.email)).length;
+
+  return {
+    answeredResponsesCount,
+    unansweredResponsesCount,
+    responseResolutionRate,
+    frequentQuestions,
+    unansweredQueries,
+    leadBreakdown: {
+      total: leads.length,
+      qualified: qualifiedLeads,
+      partial: Math.max(0, leads.length - qualifiedLeads),
+      withPhoneCount,
+      withEmailCount,
+    },
+    chatReports: chatReports.slice(0, 25),
+  };
+}
+
 export class AnalyticsRepository {
   async recordEvent(data: {
     projectId: string;
@@ -210,6 +405,10 @@ export class AnalyticsRepository {
           assistantMessages: 0,
           totalLeadsCaptured: 0,
           leadConversionRate: 0,
+          avgMessagesPerConversation: 0,
+          responseResolutionRate: 100,
+          answeredResponsesCount: 0,
+          unansweredResponsesCount: 0,
         },
         dailyVolume: dateKeys.map((k) => ({
           isoDate: k,
@@ -219,6 +418,11 @@ export class AnalyticsRepository {
           messages: 0,
         })),
         mostActiveProjects: [],
+        industryBreakdown: [],
+        frequentQuestions: [],
+        unansweredQueries: [],
+        leadBreakdown: { total: 0, qualified: 0, partial: 0, withPhoneCount: 0, withEmailCount: 0 },
+        chatReports: [],
         recentActivity: [],
       };
     }
@@ -236,7 +440,10 @@ export class AnalyticsRepository {
           id: true,
           projectId: true,
           visitorId: true,
+          userName: true,
+          intent: true,
           startedAt: true,
+          lastActivityAt: true,
         },
       }),
       prisma.chatMessage.findMany({
@@ -246,7 +453,9 @@ export class AnalyticsRepository {
         },
         select: {
           id: true,
+          sessionId: true,
           role: true,
+          content: true,
           createdAt: true,
           session: {
             select: { projectId: true },
@@ -261,6 +470,10 @@ export class AnalyticsRepository {
         select: {
           id: true,
           projectId: true,
+          sessionId: true,
+          name: true,
+          phone: true,
+          email: true,
           createdAt: true,
         },
       }),
@@ -401,6 +614,36 @@ export class AnalyticsRepository {
       lastActivityAt: s.lastActivityAt.toISOString(),
     }));
 
+    const projectMap = new Map(projects.map((p) => [p.id, p]));
+    const reportAnalysis = analyzeChatReportData({
+      sessions,
+      messages: messages.map((m) => ({ ...m, projectId: m.session?.projectId })),
+      leads,
+      projectMap,
+    });
+
+    const avgMessagesPerConversation =
+      totalConversations > 0 ? Number((totalMessages / totalConversations).toFixed(1)) : 0;
+
+    // Industry breakdown across all projects
+    const industryMap = new Map<string, { industry: string; projectsCount: number; conversations: number; messages: number; leads: number }>();
+    for (const p of projects) {
+      const ind = p.industryName || 'General';
+      const entry = industryMap.get(ind) || { industry: ind, projectsCount: 0, conversations: 0, messages: 0, leads: 0 };
+      const st = projectStatsMap.get(p.id) || { conversations: 0, messages: 0, leads: 0 };
+      entry.projectsCount += 1;
+      entry.conversations += st.conversations;
+      entry.messages += st.messages;
+      entry.leads += st.leads;
+      industryMap.set(ind, entry);
+    }
+    const industryBreakdown = Array.from(industryMap.values())
+      .map((item) => ({
+        ...item,
+        conversionRate: item.conversations > 0 ? Number(((item.leads / item.conversations) * 100).toFixed(1)) : 0,
+      }))
+      .sort((a, b) => b.conversations - a.conversations || b.messages - a.messages);
+
     return {
       scope: isAdmin ? 'platform' : 'workspace',
       range,
@@ -420,11 +663,20 @@ export class AnalyticsRepository {
         totalMessages,
         userMessages,
         assistantMessages,
+        avgMessagesPerConversation,
         totalLeadsCaptured,
         leadConversionRate,
+        responseResolutionRate: reportAnalysis.responseResolutionRate,
+        answeredResponsesCount: reportAnalysis.answeredResponsesCount,
+        unansweredResponsesCount: reportAnalysis.unansweredResponsesCount,
       },
       dailyVolume,
       mostActiveProjects,
+      industryBreakdown,
+      frequentQuestions: reportAnalysis.frequentQuestions,
+      unansweredQueries: reportAnalysis.unansweredQueries,
+      leadBreakdown: reportAnalysis.leadBreakdown,
+      chatReports: reportAnalysis.chatReports,
       recentActivity,
     };
   }
@@ -455,15 +707,15 @@ export class AnalyticsRepository {
       }),
       prisma.chatSession.findMany({
         where: { projectId, startedAt: sessionDateFilter },
-        select: { id: true, visitorId: true, startedAt: true },
+        select: { id: true, projectId: true, visitorId: true, userName: true, intent: true, startedAt: true, lastActivityAt: true },
       }),
       prisma.chatMessage.findMany({
         where: { session: { projectId }, createdAt: recordDateFilter },
-        select: { id: true, role: true, content: true, createdAt: true },
+        select: { id: true, sessionId: true, role: true, content: true, createdAt: true },
       }),
       prisma.lead.findMany({
         where: { projectId, createdAt: recordDateFilter },
-        select: { id: true, createdAt: true },
+        select: { id: true, projectId: true, sessionId: true, name: true, phone: true, email: true, createdAt: true },
       }),
       prisma.chatSession.findMany({
         where: { projectId, lastActivityAt: recordDateFilter },
@@ -504,48 +756,17 @@ export class AnalyticsRepository {
         ? Number(((totalLeadsCaptured / totalConversations) * 100).toFixed(1))
         : 0;
 
-    // Compute most frequently asked questions from actual USER messages for this chatbot
-    const trivialMessages = new Set([
-      'hi', 'hello', 'hey', 'hii', 'ok', 'okay', 'yes', 'no', 'sure', 'thanks', 'thank you', 'bye', 'good morning', 'good afternoon', 'good evening',
-    ]);
-    const questionFreqMap = new Map<
-      string,
-      { question: string; count: number; lastAskedAt: Date }
-    >();
-    for (const msg of userMessagesList) {
-      const raw = (msg.content || '').trim();
-      if (!raw || raw.length < 6 || raw.startsWith('LOCATION_SHARED:')) continue;
-      const normalized = raw
-        .toLowerCase()
-        .replace(/[?!.]+$/g, '')
-        .replace(/\s+/g, ' ')
-        .trim();
-      if (!normalized || trivialMessages.has(normalized)) continue;
-
-      const existing = questionFreqMap.get(normalized);
-      if (existing) {
-        existing.count += 1;
-        if (msg.createdAt > existing.lastAskedAt) {
-          existing.lastAskedAt = msg.createdAt;
-          existing.question = raw;
-        }
-      } else {
-        questionFreqMap.set(normalized, {
-          question: raw,
-          count: 1,
-          lastAskedAt: msg.createdAt,
-        });
-      }
+    const projectMap = new Map<string, { id: string; name: string; industryName?: string | null }>();
+    if (project) {
+      projectMap.set(project.id, project);
     }
-
-    const frequentQuestions = Array.from(questionFreqMap.values())
-      .sort((a, b) => b.count - a.count || b.lastAskedAt.getTime() - a.lastAskedAt.getTime())
-      .slice(0, 6)
-      .map((item) => ({
-        question: item.question,
-        count: item.count,
-        lastAskedAt: item.lastAskedAt.toISOString(),
-      }));
+    const reportAnalysis = analyzeChatReportData({
+      sessions,
+      messages,
+      leads,
+      projectMap,
+    });
+    const frequentQuestions = reportAnalysis.frequentQuestions;
 
     let earliest: Date | null = null;
     if (!fromDate) {
@@ -620,9 +841,15 @@ export class AnalyticsRepository {
         totalLeadsCaptured,
         leadConversionRate,
         knowledgeSourcesCount,
+        responseResolutionRate: reportAnalysis.responseResolutionRate,
+        answeredResponsesCount: reportAnalysis.answeredResponsesCount,
+        unansweredResponsesCount: reportAnalysis.unansweredResponsesCount,
       },
       dailyVolume,
       frequentQuestions,
+      unansweredQueries: reportAnalysis.unansweredQueries,
+      leadBreakdown: reportAnalysis.leadBreakdown,
+      chatReports: reportAnalysis.chatReports,
       recentActivity: recentConversations,
     };
   }

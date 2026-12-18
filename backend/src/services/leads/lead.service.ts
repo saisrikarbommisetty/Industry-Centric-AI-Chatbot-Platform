@@ -44,6 +44,10 @@ export class LeadService {
   async getProjectLeads(projectId: string): Promise<LeadDTO[]> {
     return leadRepository.getLeadsByProjectId(projectId);
   }
+
+  async getLeadsByProjectIds(projectIds: string[]): Promise<any[]> {
+    return leadRepository.getLeadsByProjectIds(projectIds);
+  }
 }
 
 export const leadService = new LeadService();

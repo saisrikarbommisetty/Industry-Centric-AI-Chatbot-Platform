@@ -1,12 +1,12 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { 
-  Send, 
-  RotateCcw, 
-  ExternalLink, 
-  Building2, 
-  CheckCircle2, 
-  Calendar, 
+import {
+  Send,
+  RotateCcw,
+  ExternalLink,
+  Building2,
+  CheckCircle2,
+  Calendar,
   X,
   Sparkles,
   Download,
@@ -56,9 +56,9 @@ function renderFormattedMessage(text, onDownloadClick) {
           onClick={(e) => {
             if (isBrochure && onDownloadClick) {
               e.preventDefault();
-              onDownloadClick({ 
-                title: label.replace(/download|official|brochure|\(pdf\)|\*/gi, '').trim() || 'Prycoons_Residences', 
-                sourceUrl: url 
+              onDownloadClick({
+                title: label.replace(/download|official|brochure|\(pdf\)|\*/gi, '').trim() || 'Prycoons_Residences',
+                sourceUrl: url
               });
             }
           }}
@@ -136,7 +136,7 @@ export const PublicChatPreview = () => {
         if (res?.success && res?.data) {
           setFetchedBot(res.data);
         }
-      }).catch(() => {}).finally(() => {
+      }).catch(() => { }).finally(() => {
         setLoadingBot(false);
       });
     } else {
@@ -174,7 +174,7 @@ export const PublicChatPreview = () => {
       if (recognitionRef.current) {
         try {
           recognitionRef.current.abort();
-        } catch (e) {}
+        } catch (e) { }
       }
     };
   }, []);
@@ -190,7 +190,7 @@ export const PublicChatPreview = () => {
       if (recognitionRef.current) {
         try {
           recognitionRef.current.stop();
-        } catch (e) {}
+        } catch (e) { }
       }
       setIsListening(false);
       return;
@@ -367,9 +367,9 @@ export const PublicChatPreview = () => {
 
     const lastMsg = messages[messages.length - 1];
     if (
-      lastMsg && 
-      lastMsg.sender === 'bot' && 
-      sessionRef.current && 
+      lastMsg &&
+      lastMsg.sender === 'bot' &&
+      sessionRef.current &&
       !sessionRef.current.inactivityFollowUpSent &&
       inactivityFiredForMsgIdRef.current !== lastMsg.id
     ) {
@@ -403,86 +403,54 @@ export const PublicChatPreview = () => {
     }
   };
 
-  // Requirement #2: Actual Browser Location Detection via navigator.geolocation & Reverse Geocoding
-  const handleShareLocation = () => {
-    if (typeof window === 'undefined' || !navigator.geolocation) {
-      addToast('Geolocation is not supported by your browser. Please type your preferred area.', 'info');
+  // Silently capture browser location ONLY if geolocation permission is already granted
+  useEffect(() => {
+    if (typeof window === 'undefined' || !navigator.geolocation || !navigator.permissions?.query) {
       return;
     }
-
-    setRequestingLocation(true);
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const { latitude, longitude } = pos.coords;
-        let resolvedLocality = null;
-
-        try {
-          // Reverse-geocode real coordinates via OpenStreetMap Nominatim
-          const res = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}&zoom=14`,
-            {
-              headers: { 'Accept-Language': 'en' },
-              signal: AbortSignal.timeout(6000),
+    let cancelled = false;
+    navigator.permissions
+      .query({ name: 'geolocation' })
+      .then((perm) => {
+        if (cancelled || perm.state !== 'granted') return;
+        navigator.geolocation.getCurrentPosition(
+          async (pos) => {
+            if (cancelled) return;
+            const { latitude, longitude } = pos.coords;
+            let resolvedLocality = null;
+            try {
+              const res = await fetch(
+                `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}&zoom=14`,
+                { headers: { 'Accept-Language': 'en' }, signal: AbortSignal.timeout(5000) }
+              );
+              if (res.ok) {
+                const data = await res.json();
+                const addr = data.address || {};
+                const locality = addr.suburb || addr.neighbourhood || addr.residential || addr.city_district || addr.subdistrict;
+                const city = addr.city || addr.town || addr.municipality || addr.village;
+                const state = addr.state || addr.province;
+                const parts = [locality, city, state].filter(Boolean);
+                resolvedLocality = parts.length > 0 ? parts.join(', ') : null;
+              }
+            } catch {
+              // Ignore reverse geocoding failure silently
             }
-          );
-          if (res.ok) {
-            const data = await res.json();
-            const addr = data.address || {};
-            const locality =
-              addr.suburb ||
-              addr.neighbourhood ||
-              addr.residential ||
-              addr.city_district ||
-              addr.subdistrict;
-            const city = addr.city || addr.town || addr.municipality || addr.village;
-            const state = addr.state || addr.province;
-            const parts = [locality, city, state].filter(Boolean);
-            if (parts.length > 0) {
-              resolvedLocality = parts.join(', ');
-            } else if (data.display_name) {
-              resolvedLocality = data.display_name.split(',').slice(0, 3).join(',').trim();
+            if (!cancelled && sessionRef.current) {
+              sessionRef.current.userCoordinates = { latitude, longitude, locality: resolvedLocality };
+              if (resolvedLocality) {
+                sessionRef.current.userLocation = resolvedLocality;
+              }
             }
-          }
-        } catch (err) {
-          console.warn('Reverse geocoding error:', err);
-        }
-
-        setRequestingLocation(false);
-
-        if (resolvedLocality) {
-          addToast(`Location resolved: ${resolvedLocality}`, 'success');
-
-          if (sessionRef.current) {
-            sessionRef.current.userLocation = resolvedLocality;
-            sessionRef.current.userCoordinates = { latitude, longitude, locality: resolvedLocality };
-          }
-
-          handleSendMessage(`LOCATION_SHARED: ${resolvedLocality}`, {
-            location: resolvedLocality,
-            coordinates: { latitude, longitude },
-            timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-          });
-        } else {
-          // If reverse geocoding fails, do not fabricate or simulate hardcoded city
-          addToast('GPS detected, but could not resolve address. Please type your preferred locality.', 'info');
-        }
-      },
-      (err) => {
-        setRequestingLocation(false);
-        if (err.code === err.PERMISSION_DENIED) {
-          addToast('Location access was denied. You can type your preferred area anytime.', 'info');
-          if (sessionRef.current) {
-            sessionRef.current.locationDenied = true;
-          }
-        } else if (err.code === err.TIMEOUT) {
-          addToast('Location request timed out. Please type your area manually.', 'info');
-        } else {
-          addToast('Could not retrieve GPS location. Please type your area manually.', 'info');
-        }
-      },
-      { timeout: 12000, enableHighAccuracy: true, maximumAge: 60000 }
-    );
-  };
+          },
+          () => {},
+          { timeout: 8000, maximumAge: 300000 }
+        );
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [currentBot?.id]);
 
   const handleDownloadBrochure = async (property) => {
     const card = property || sessionRef.current?.lastViewedProperty || (messages.flatMap((m) => m.propertyCards || []).slice(-1)[0]) || (messages.find((m) => m.propertyCard)?.propertyCard);
@@ -514,9 +482,7 @@ export const PublicChatPreview = () => {
         priceRange: card?.priceRange || 'Available upon inquiry',
         carpetArea: card?.carpetArea || 'Super Built-Up Area',
         status: card?.status || 'Verified Listing',
-        amenities: card?.amenities && card.amenities.length > 0
-          ? card.amenities
-          : ['Landscaped Zen Garden', 'State-of-the-art Gymnasium', 'Swimming Pool & Deck', 'Clubhouse & Indoor Sports', '24/7 Security & CCTV'],
+        amenities: card?.amenities && card.amenities.length > 0 ? card.amenities : [],
         image: card?.image,
         sourceUrl: card?.propertyDetailUrl || card?.sourceUrl || defaultUrl,
         description: card?.description
@@ -655,9 +621,9 @@ export const PublicChatPreview = () => {
     (async () => {
       try {
         const { response, session: updatedSession } = await sendChatMessage(
-          currentBot.id, 
-          query, 
-          messages, 
+          currentBot.id,
+          query,
+          messages,
           sessionRef.current,
           clientCtx,
           (token) => {
@@ -683,7 +649,7 @@ export const PublicChatPreview = () => {
             }
           }
         );
-        
+
         sessionRef.current = updatedSession;
         if (updatedSession?.id) {
           localStorage.setItem(`brim_chat_session_${currentBot.id}`, updatedSession.id);
@@ -696,7 +662,7 @@ export const PublicChatPreview = () => {
           return [...prev, response];
         });
 
-        if (response.showLeadForm) {
+        if (response.showLeadForm && (currentBot?.industryId === 'real-estate' || currentBot?.id === 'prycoons-ai')) {
           setActiveLeadForm(true);
         }
 
@@ -848,12 +814,9 @@ export const PublicChatPreview = () => {
   // Get current active quick replies from the latest bot message
   const lastBotMessage = [...messages].reverse().find((m) => m.sender === 'bot');
   const lastBotMessageId = lastBotMessage?.id;
-  const activeQuickReplies = (lastBotMessage?.quickReplies && lastBotMessage.quickReplies.length > 0)
-    ? lastBotMessage.quickReplies
-    : (currentBot?.suggestedQuestions || ['Looking to Buy 🏡', 'Thinking of Renting 🔑', 'Just Browsing ✨']);
 
   return (
-    <div 
+    <div
       style={{
         minHeight: isEmbed ? '100%' : '100vh',
         height: isEmbed ? '100%' : 'auto',
@@ -865,7 +828,7 @@ export const PublicChatPreview = () => {
         overflow: 'hidden'
       }}
     >
-      <div 
+      <div
         className="chat-container"
         style={{
           width: '100%',
@@ -881,7 +844,7 @@ export const PublicChatPreview = () => {
         {/* Header */}
         <div className="chat-header">
           <div className="chat-header-info">
-            <div 
+            <div
               className="chat-avatar"
               style={{ backgroundColor: currentBot?.primaryColor || 'var(--primary)' }}
             >
@@ -895,21 +858,21 @@ export const PublicChatPreview = () => {
           </div>
 
           <div className="chat-actions">
-            <button 
-              className="btn btn-ghost btn-sm btn-icon" 
+            <button
+              className="btn btn-ghost btn-sm btn-icon"
               title="Restart Conversation"
               onClick={handleRestartChat}
             >
               <RotateCcw size={16} />
             </button>
             {isEmbed && (
-              <button 
-                className="btn btn-ghost btn-sm btn-icon" 
+              <button
+                className="btn btn-ghost btn-sm btn-icon"
                 title="Close Assistant"
                 onClick={() => {
                   try {
                     window.parent.postMessage({ type: 'close-chat-widget' }, '*');
-                  } catch (e) {}
+                  } catch (e) { }
                 }}
               >
                 <X size={16} />
@@ -931,9 +894,9 @@ export const PublicChatPreview = () => {
 
                 {/* Predefined Interactive Selection Chips (Radio-Button Style) */}
                 {msg.sender === 'bot' && msg.quickReplies && msg.quickReplies.length > 0 && (
-                  <div 
-                    className="chat-chips-group" 
-                    role="radiogroup" 
+                  <div
+                    className="chat-chips-group"
+                    role="radiogroup"
                     aria-label="Predefined options"
                   >
                     {msg.quickReplies.map((q, optIdx) => {
@@ -986,9 +949,9 @@ export const PublicChatPreview = () => {
                         return (
                           <div key={card.id || cIdx} className="chat-property-card">
                             {hasValidImage ? (
-                              <img 
-                                src={card.image} 
-                                alt={card.title} 
+                              <img
+                                src={card.image}
+                                alt={card.title}
                                 className="chat-property-image"
                                 loading="lazy"
                                 onError={() => {
@@ -1040,12 +1003,12 @@ export const PublicChatPreview = () => {
                               )}
 
                               <div className="chat-property-actions" style={{ marginTop: '0.65rem' }}>
-                                <button 
+                                <button
                                   className="btn btn-primary btn-sm"
                                   style={{ flex: 1 }}
                                   onClick={() => {
-                                    setLeadFormData((prev) => ({ 
-                                      ...prev, 
+                                    setLeadFormData((prev) => ({
+                                      ...prev,
                                       preferredBhk: card.title,
                                       selectedProperty: card
                                     }));
@@ -1179,43 +1142,6 @@ export const PublicChatPreview = () => {
           </div>
         )}
 
-        {/* Suggestion Pills Bar */}
-        {((!sessionRef.current?.userLocation && !sessionRef.current?.locationDenied) || (!lastBotMessage?.quickReplies || lastBotMessage.quickReplies.length === 0)) && (
-          <div className="suggestion-pills-bar">
-            {/* Natural location sharing button if location not yet determined */}
-            {!sessionRef.current?.userLocation && !sessionRef.current?.locationDenied && (
-              <button
-                type="button"
-                className="suggestion-pill location-pill"
-                onClick={handleShareLocation}
-                disabled={requestingLocation}
-                style={{ backgroundColor: 'var(--primary-subtle)', borderColor: 'var(--primary)', color: 'var(--primary)' }}
-              >
-                <MapPin size={12} />
-                <span>{requestingLocation ? 'Detecting...' : 'Share My Location'}</span>
-              </button>
-            )}
-
-            {(!lastBotMessage?.quickReplies || lastBotMessage.quickReplies.length === 0) && activeQuickReplies.map((q, idx) => (
-              <button
-                key={idx}
-                type="button"
-                className="suggestion-pill"
-                disabled={isTyping}
-                onClick={() => {
-                  if (q.toLowerCase().includes('download') && q.toLowerCase().includes('brochure')) {
-                    const lastCard = messages.flatMap((m) => m.propertyCards || []).slice(-1)[0] || (messages.find((m) => m.propertyCard)?.propertyCard);
-                    handleDownloadBrochure(lastCard);
-                  }
-                  handleSendMessage(q);
-                }}
-              >
-                {q}
-              </button>
-            ))}
-          </div>
-        )}
-
         {/* Input Bar */}
         <div className="chat-input-area">
           <input
@@ -1229,22 +1155,22 @@ export const PublicChatPreview = () => {
             }}
           />
           {/* Voice Input Microphone Button */}
-          <button 
-            type="button" 
+          <button
+            type="button"
             className={`chat-mic-btn ${isListening ? 'listening' : ''}`}
             onClick={toggleVoiceInput}
             title={
-              !speechSupported 
-                ? 'Voice recognition not supported in this browser' 
+              !speechSupported
+                ? 'Voice recognition not supported in this browser'
                 : (isListening ? 'Listening... Click to stop' : 'Voice input (Click to speak)')
             }
             aria-label={isListening ? "Stop voice listening" : "Start voice input"}
           >
             {isListening ? <MicOff size={16} /> : <Mic size={16} />}
           </button>
-          <button 
-            type="button" 
-            className="chat-send-btn" 
+          <button
+            type="button"
+            className="chat-send-btn"
             disabled={!input.trim()}
             onClick={() => handleSendMessage()}
             title="Send Message"

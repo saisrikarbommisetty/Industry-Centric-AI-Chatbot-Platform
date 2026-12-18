@@ -1,14 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { 
-  INITIAL_BOTS, 
-  INITIAL_KNOWLEDGE_SOURCES, 
-  INITIAL_CONVERSATIONS, 
-  DEMO_USER,
-  DEMO_USERS,
-  PRYCOONS_PROJECTS,
-  MOCK_ANALYTICS
-} from '../data/mockData';
-import { 
   createInitialSession, 
   processUserMessage, 
   getInactivityFollowUp 
@@ -308,22 +299,6 @@ export const PlatformProvider = ({ children }) => {
           }).catch((e) => console.warn('Knowledge URL sync notice:', e.message));
         }
       }
-    } else {
-      setKnowledgeSources((prev) => [
-        {
-          id: `src-${Date.now()}`,
-          botId: newId,
-          title: `${newBot.name} Official Website Knowledge`,
-          type: 'url',
-          size: '128 KB',
-          url: botData.websiteUrl || 'https://domain.local/knowledge',
-          chunks: 14,
-          status: 'synced',
-          lastSync: 'Just now',
-          extractedSummary: `Synthesized knowledge for ${newBot.name} based on official business profile and website.`
-        },
-        ...prev
-      ]);
     }
 
     addToast(`Assistant "${newBot.name}" created successfully!`, 'success');
@@ -592,9 +567,9 @@ export const PlatformProvider = ({ children }) => {
             name: data.context.lead.name || session.userName || 'Website Visitor',
             phone: data.context.lead.phone || '',
             email: data.context.lead.email || null,
-            interest: session.discovery?.homeType || 'Property Inquiry',
-            budget: session.discovery?.budget || 'Standard',
-            location: session.discovery?.location || 'Ahmedabad'
+            interest: data.context?.lead?.details || data.context?.discovery?.inquiryTopic || bot.industryName || 'General Inquiry',
+            budget: session.discovery?.budget || '',
+            location: session.discovery?.location || ''
           } : null
         };
 
@@ -632,8 +607,8 @@ export const PlatformProvider = ({ children }) => {
                 userEmail: session.lead?.email || 'visitor@example.com',
                 userPhone: session.lead?.phone || 'Not provided',
                 leadStatus: 'Active Session',
-                leadInterest: session.discovery?.bhk || session.discovery?.location || 'Property Inquiry',
-                budget: session.discovery?.budget || 'Standard',
+                leadInterest: data.context?.lead?.details || session.discovery?.bhk || session.discovery?.location || bot.industryName || 'Inquiry',
+                budget: session.discovery?.budget || '',
                 channel: 'Web Assistant',
                 timestamp: 'Just now',
                 duration: 'Active',
@@ -645,9 +620,10 @@ export const PlatformProvider = ({ children }) => {
           }
         });
 
+        // Backend conversationService already persists leads via leadRepository.upsertLead;
+        // just mark captured in session without creating a duplicate "Property Inquiry" lead.
         if (responseMessage.extractedLead && !session.leadCapturedInCRM) {
           session.leadCapturedInCRM = true;
-          submitLead(bot.id, responseMessage.extractedLead);
         }
 
         return { response: responseMessage, session };
@@ -776,7 +752,23 @@ export const PlatformProvider = ({ children }) => {
         createInitialSession,
         getInactivityFollowUp,
         submitLead,
-        analytics: MOCK_ANALYTICS,
+        analytics: {
+          overview: {
+            totalConversations: conversations.length,
+            conversationsChange: '0%',
+            totalVisitors: conversations.length,
+            visitorsChange: '0%',
+            totalLeadsCaptured: 0,
+            leadsChange: '0%',
+            avgResolutionRate: '—',
+            avgResponseTime: '—',
+            avgCsatScore: '—'
+          },
+          dailyVolume: [],
+          bhkDistribution: [],
+          sentimentBreakdown: [],
+          topQuestions: []
+        },
         toasts,
         addToast,
         removeToast,

@@ -162,6 +162,10 @@ export interface ConversationLeadState {
   awaitingPhone?: boolean;
   phoneAsked?: boolean;
   phoneDeclined?: boolean;
+  details?: string;
+  awaitingField?: 'name' | 'phone' | 'email' | 'details' | null;
+  declined?: boolean;
+  offerCount?: number;
 }
 
 export interface ChatSessionMetadata {
