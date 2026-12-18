@@ -56,14 +56,19 @@ export class SessionRepository {
 
     if (isDatabaseConnected) {
       try {
-        return await prisma.chatSession.create({ data: sessionRecord as any });
+        return await prisma.chatSession.upsert({
+          where: { id },
+          update: { lastActivityAt: new Date() },
+          create: sessionRecord as any,
+        });
       } catch (err: any) {
         logger.warn(`createSession DB error: ${err.message}. Storing in memory.`);
       }
     }
 
-    memorySessions.set(id, sessionRecord);
-    return sessionRecord;
+    const memRecord = { ...sessionRecord, _memoryOnly: true };
+    memorySessions.set(id, memRecord);
+    return memRecord;
   }
 
   async getSessionById(id: string): Promise<any | null> {
@@ -80,6 +85,9 @@ export class SessionRepository {
       } catch (err: any) {
         logger.warn(`getSessionById DB error: ${err.message}.`);
       }
+      // When DB is connected, don't return a stale in-memory session that isn't in DB
+      // so the caller can recreate it cleanly in PostgreSQL.
+      return null;
     }
     return memorySessions.get(id) || null;
   }
@@ -93,7 +101,7 @@ export class SessionRepository {
   }>): Promise<any> {
     const patch = { ...updates, lastActivityAt: new Date() };
 
-    if (isDatabaseConnected) {
+    if (isDatabaseConnected && !memorySessions.get(id)?._memoryOnly) {
       try {
         return await prisma.chatSession.update({ where: { id }, data: patch as any });
       } catch (err: any) {
@@ -102,9 +110,13 @@ export class SessionRepository {
     }
 
     const existing = memorySessions.get(id) || {};
-    const updated = { ...existing, ...patch };
+    const updated = { ...existing, ...patch, _memoryOnly: true };
     memorySessions.set(id, updated);
     return updated;
+  }
+
+  isMemoryOnlySession(id: string): boolean {
+    return Boolean(memorySessions.get(id)?._memoryOnly);
   }
 
   async resetSession(id: string): Promise<any> {

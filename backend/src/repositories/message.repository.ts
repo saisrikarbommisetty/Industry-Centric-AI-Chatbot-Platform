@@ -1,5 +1,6 @@
 import { prisma, isDatabaseConnected } from '../config/database';
 import { logger } from '../utils/logger';
+import { sessionRepository } from './session.repository';
 
 const memoryMessages: Map<string, any[]> = new Map();
 
@@ -20,7 +21,7 @@ export class MessageRepository {
       createdAt: new Date(),
     };
 
-    if (isDatabaseConnected) {
+    if (isDatabaseConnected && !sessionRepository.isMemoryOnlySession(data.sessionId)) {
       try {
         return await prisma.chatMessage.create({ data: msgRecord });
       } catch (err: any) {
