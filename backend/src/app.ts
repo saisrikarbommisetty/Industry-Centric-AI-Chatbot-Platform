@@ -24,7 +24,12 @@ export function createApp(): Express {
       origin: (origin, callback) => {
         // Allow requests with no origin (mobile apps, curl, server-to-server)
         if (!origin) return callback(null, true);
-        if (ENV.CORS_ORIGINS.includes('*') || ENV.CORS_ORIGINS.some((o) => origin.startsWith(o.trim()))) {
+        if (
+          ENV.CORS_ORIGINS.includes('*') ||
+          ENV.CORS_ORIGINS.some((o) => origin.startsWith(o.trim())) ||
+          origin.startsWith('https://brim.co.in') ||
+          origin.startsWith('http://brim.co.in')
+        ) {
           return callback(null, true);
         }
         // In development allow local preview ports; in production enforce configured CORS_ORIGINS

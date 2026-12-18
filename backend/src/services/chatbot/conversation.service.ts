@@ -66,33 +66,27 @@ export class ConversationService {
 
     const isLocationShared = textLower.startsWith('location_shared:') || textLower.includes('shared location:');
 
-    // 1. Concurrently kick off Project fetch and Session resolution in parallel
-    const projectPromise = (async () => {
-      return (await projectRepository.findById(projectId)) || (await projectRepository.findBySlug(projectId));
-    })();
+    // 1. Resolve Project first so session creation always uses the canonical project.id
+    const project = (await projectRepository.findById(projectId)) || (await projectRepository.findBySlug(projectId));
+    const resolvedProjectId = project ? project.id : projectId;
 
-    const sessionPromise = (async () => {
-      let s = params.sessionId ? await sessionRepository.getSessionById(params.sessionId) : null;
-      if (!s) {
-        s = await sessionRepository.createSession({
-          id: params.sessionId,
-          projectId,
-          visitorId: params.visitorId,
-          sessionMetadata: {
-            state: 'GREETING',
-            stepIndex: 0,
-            discovery: {},
-            lead: {},
-            displayedPropertyTitles: [],
-            displayedProperties: [],
-            explicitSearchRequested: false,
-          },
-        });
-      }
-      return s;
-    })();
-
-    const [project, session] = await Promise.all([projectPromise, sessionPromise]);
+    let session = params.sessionId ? await sessionRepository.getSessionById(params.sessionId) : null;
+    if (!session) {
+      session = await sessionRepository.createSession({
+        id: params.sessionId,
+        projectId: resolvedProjectId,
+        visitorId: params.visitorId,
+        sessionMetadata: {
+          state: 'GREETING',
+          stepIndex: 0,
+          discovery: {},
+          lead: {},
+          displayedPropertyTitles: [],
+          displayedProperties: [],
+          explicitSearchRequested: false,
+        },
+      });
+    }
     const projectName = project?.name || (projectId.toLowerCase().includes('prycoons') ? 'Prycoons Real Estate Assistant' : 'AI Assistant');
     const industry = (project?.industry || (projectId.toLowerCase().includes('prycoons') ? 'real-estate' : 'general')).toLowerCase();
     const websiteUrl = project?.websiteUrl || (projectId.toLowerCase().includes('prycoons') ? 'https://prycoons.com/' : '');
@@ -128,7 +122,7 @@ export class ConversationService {
     });
     analyticsService
       .trackEvent({
-        projectId,
+        projectId: resolvedProjectId,
         sessionId,
         eventType: 'message_sent',
       })

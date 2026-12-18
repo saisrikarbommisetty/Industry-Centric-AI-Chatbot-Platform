@@ -16,22 +16,25 @@ export class SessionRepository {
     sessionMetadata?: ChatSessionMetadata | Record<string, any>;
   }): Promise<any> {
     const id = data.id || `sess-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    const resolvedProject =
+      (await projectRepository.findById(data.projectId)) ||
+      (await projectRepository.findBySlug(data.projectId));
+    const canonicalProjectId = resolvedProject ? resolvedProject.id : data.projectId;
     
     // Determine appropriate welcome message based on project
     let welcome = data.sessionMetadata?.welcomeMessage;
     if (!welcome) {
-      const isPrycoons = data.projectId === 'prycoons' || data.projectId.toLowerCase().includes('prycoons');
+      const isPrycoons = canonicalProjectId === 'prycoons' || canonicalProjectId.toLowerCase().includes('prycoons');
       if (isPrycoons) {
         welcome = getWelcomeMessageForSession(id);
       } else {
-        const project = await projectRepository.findById(data.projectId) || await projectRepository.findBySlug(data.projectId);
-        welcome = project?.welcomeMessage || (project ? `Hello! Welcome to ${project.name}. How can I assist you today?` : 'Hello! How can I assist you today?');
+        welcome = resolvedProject?.welcomeMessage || (resolvedProject ? `Hello! Welcome to ${resolvedProject.name}. How can I assist you today?` : 'Hello! How can I assist you today?');
       }
     }
 
     const sessionRecord = {
       id,
-      projectId: data.projectId,
+      projectId: canonicalProjectId,
       visitorId: data.visitorId || `vis-${Date.now()}`,
       userName: data.userName || null,
       intent: null,
